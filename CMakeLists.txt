@@ -9,6 +9,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(rzv_model REQUIRED)
 
 # create target
 set(TARGET_HAND_LMK_2D hand_landmark_2d)
@@ -21,15 +22,22 @@ target_include_directories(${TARGET_HAND_LMK_2D} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
+target_include_directories(${TARGET_HAND_LMK_2D} PUBLIC
+  $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
+)
 
 # ROS2 dependencies
-ament_target_dependencies(${TARGET_HAND_LMK_2D} rclcpp sensor_msgs)
+ament_target_dependencies(${TARGET_HAND_LMK_2D}
+  rclcpp
+  sensor_msgs
+  rzv_model
+)
 
 install(
   TARGETS ${TARGET_HAND_LMK_2D} EXPORT ${TARGET_HAND_LMK_2D}
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
-  RUNTIME DESTINATION bin
+  RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 
 install(

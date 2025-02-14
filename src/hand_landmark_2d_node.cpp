@@ -1,4 +1,5 @@
 #include "rzv_pose_estimation/hand_landmark_2d_node.hpp"
+#include "rzv_model/hrnet_model.hpp"
 
 namespace rzv_pose_estimation
 {
@@ -14,6 +15,10 @@ HandLmk2dNode::HandLmk2dNode() : Node("HandLmk2dNode")
   // Create subscription to image topic
   subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
       image_topic, 10, std::bind(&HandLmk2dNode::image_callback, this, std::placeholders::_1));
+
+  // Debug: instantiate HRNetModel and log its initialization
+  rzv_model::HRNetModel hrnet_model;
+  RCLCPP_INFO(this->get_logger(), "HRNetModel debug instance created");
 }
 
 HandLmk2dNode::~HandLmk2dNode()
