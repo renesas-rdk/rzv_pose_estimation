@@ -16,6 +16,7 @@ public:
 private:
   void image_callback(const sensor_msgs::msg::Image::SharedPtr msg);
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr subscription_;
+  std::string model_path_;
 };
 
 }  // namespace rzv_pose_estimation

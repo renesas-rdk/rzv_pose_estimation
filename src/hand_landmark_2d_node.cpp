@@ -8,9 +8,12 @@ HandLmk2dNode::HandLmk2dNode() : Node("HandLmk2dNode")
 {
   RCLCPP_INFO(this->get_logger(), "Node Hand Landmark 2D started!");
 
-  // Declare parameter with default value
+  // Declare parameters with default values
   this->declare_parameter("image_topic", "/image_raw");
+  this->declare_parameter("model_path", "./hrnet");
+
   std::string image_topic = this->get_parameter("image_topic").as_string();
+  model_path_ = this->get_parameter("model_path").as_string();
 
   // Create subscription to image topic
   subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
@@ -19,6 +22,15 @@ HandLmk2dNode::HandLmk2dNode() : Node("HandLmk2dNode")
   // Debug: instantiate HRNetModel and log its initialization
   rzv_model::HRNetModel hrnet_model;
   RCLCPP_INFO(this->get_logger(), "HRNetModel debug instance created");
+
+  if (hrnet_model.load(model_path_) == false)
+  {
+    RCLCPP_ERROR(this->get_logger(), "Failed to load HRNetModel from %s", model_path_.c_str());
+  }
+  else
+  {
+    RCLCPP_INFO(this->get_logger(), "HRNetModel loaded model from %s", model_path_.c_str());
+  }
 }
 
 HandLmk2dNode::~HandLmk2dNode()
