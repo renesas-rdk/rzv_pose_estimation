@@ -1,6 +1,7 @@
 #ifndef RZV_POSE_ESTIMATION_HAND_LANDMARK_2D_NODE_HPP_
 #define RZV_POSE_ESTIMATION_HAND_LANDMARK_2D_NODE_HPP_
 
+#include <string>
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/image.hpp"
 
