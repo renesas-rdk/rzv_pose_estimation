@@ -10,7 +10,7 @@ HandLmk2dNode::HandLmk2dNode() : Node("HandLmk2dNode")
 
   // Declare parameters with default values
   this->declare_parameter("image_topic", "/image_raw");
-  this->declare_parameter("model_path", "./hrnet");
+  this->declare_parameter("model_path", "");
 
   std::string image_topic = this->get_parameter("image_topic").as_string();
   model_path_ = this->get_parameter("model_path").as_string();
@@ -20,17 +20,7 @@ HandLmk2dNode::HandLmk2dNode() : Node("HandLmk2dNode")
       image_topic, 10, std::bind(&HandLmk2dNode::image_callback, this, std::placeholders::_1));
 
   // Debug: instantiate HRNetModel and log its initialization
-  rzv_model::HRNetModel hrnet_model;
-  RCLCPP_INFO(this->get_logger(), "HRNetModel debug instance created");
-
-  if (hrnet_model.load(model_path_) == false)
-  {
-    RCLCPP_ERROR(this->get_logger(), "Failed to load HRNetModel from %s", model_path_.c_str());
-  }
-  else
-  {
-    RCLCPP_INFO(this->get_logger(), "HRNetModel loaded model from %s", model_path_.c_str());
-  }
+  rzv_model::HRNetModel hrnet_model(model_path_);
 }
 
 HandLmk2dNode::~HandLmk2dNode()
