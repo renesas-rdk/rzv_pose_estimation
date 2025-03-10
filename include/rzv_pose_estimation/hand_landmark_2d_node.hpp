@@ -1,9 +1,12 @@
-#ifndef RZV_POSE_ESTIMATION_HAND_LANDMARK_2D_NODE_HPP_
-#define RZV_POSE_ESTIMATION_HAND_LANDMARK_2D_NODE_HPP_
+#pragma once
 
-#include <string>
-#include "rclcpp/rclcpp.hpp"
-#include "sensor_msgs/msg/image.hpp"
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/image.hpp>
+
+namespace rzv_model
+{
+class HRNetModel;
+}
 
 namespace rzv_pose_estimation
 {
@@ -16,10 +19,10 @@ public:
 
 private:
   void image_callback(const sensor_msgs::msg::Image::SharedPtr msg);
+
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr subscription_;
   std::string model_path_;
+  std::unique_ptr<rzv_model::HRNetModel> model_;
 };
 
 }  // namespace rzv_pose_estimation
-
-#endif  // RZV_POSE_ESTIMATION_HAND_LANDMARK_2D_NODE_HPP_

@@ -19,19 +19,36 @@ HandLmk2dNode::HandLmk2dNode() : Node("HandLmk2dNode")
   subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
       image_topic, 10, std::bind(&HandLmk2dNode::image_callback, this, std::placeholders::_1));
 
-  // Debug: instantiate HRNetModel and log its initialization
-  rzv_model::HRNetModel hrnet_model(model_path_);
+  // Create the model and load it
+  model_ = std::make_unique<rzv_model::HRNetModel>();
+  if (!model_->load(model_path_))
+  {
+    RCLCPP_ERROR(this->get_logger(), "Failed to load HRNet model");
+  }
+  else
+  {
+    RCLCPP_INFO(this->get_logger(), "HRNet model loaded successfully");
+  }
 }
 
 HandLmk2dNode::~HandLmk2dNode()
 {
   RCLCPP_INFO(this->get_logger(), "Cleaning up HandLmk2dNode resources...");
   subscription_.reset();
+  model_.reset();
 }
 
 void HandLmk2dNode::image_callback(const sensor_msgs::msg::Image::SharedPtr msg)
 {
+  if (!model_ || !model_->is_loaded())
+  {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000, "Model not loaded, skipping processing");
+    return;
+  }
+
   RCLCPP_INFO(this->get_logger(), "Received image: %dx%d", msg->width, msg->height);
+
+  // TODO: Process the image with the model
 }
 
 }  // namespace rzv_pose_estimation
