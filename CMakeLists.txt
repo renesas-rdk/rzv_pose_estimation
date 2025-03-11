@@ -45,6 +45,18 @@ install(
   DESTINATION include/
 )
 
+# Install config files
+install(
+  DIRECTORY config
+  DESTINATION share/${PROJECT_NAME}
+)
+
+# Install launch files
+install(DIRECTORY
+  launch
+  DESTINATION share/${PROJECT_NAME}
+)
+
 ament_export_include_directories(include)
 ament_export_libraries(${TARGET_HAND_LMK_2D})
 ament_export_targets(${TARGET_HAND_LMK_2D})
