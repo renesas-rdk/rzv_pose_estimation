@@ -1,6 +1,7 @@
 #include "rzv_pose_estimation/hand_landmark_2d_node.hpp"
 #include "rzv_model/yolo_hand_model.hpp"
 #include "rzv_model/hrnet_model.hpp"
+#include "rzv_model/utils.hpp"
 #include <thread>
 #include <mutex>
 #include <condition_variable>
@@ -183,32 +184,9 @@ void HandLmk2dNode::process_image(sensor_msgs::msg::Image::SharedPtr msg)
   cv::Mat image;
   if (msg->encoding == "bgr8")
   {
-    // Create a view of the BGR image (zero-copy)
+    // Convert BGR to YUV422 (yuv422_yuy2)
     cv::Mat bgr_image(msg->height, msg->width, CV_8UC3, const_cast<unsigned char*>(msg->data.data()));
-
-    // Convert BGR to YUV (I420/YUV420p)
-    cv::Mat yuv;
-    cv::cvtColor(bgr_image, yuv, cv::COLOR_BGR2YUV);
-
-    // Create YUY2 format (YUYV: Y0, U0, Y1, V0, Y2, U2, Y3, V2, ...)
-    image = cv::Mat(msg->height, msg->width, CV_8UC2);
-    for (unsigned int i = 0; i < msg->height; i++)
-    {
-      for (unsigned int j = 0; j < msg->width; j += 2)
-      {
-        // For each 2x1 block of pixels
-        if (j + 1 < msg->width)
-        {
-          // Y0, U0
-          image.at<cv::Vec2b>(i, j)[0] = yuv.at<cv::Vec3b>(i, j)[0];  // Y0
-          image.at<cv::Vec2b>(i, j)[1] = yuv.at<cv::Vec3b>(i, j)[1];  // U0
-
-          // Y1, V0
-          image.at<cv::Vec2b>(i, j + 1)[0] = yuv.at<cv::Vec3b>(i, j + 1)[0];  // Y1
-          image.at<cv::Vec2b>(i, j + 1)[1] = yuv.at<cv::Vec3b>(i, j)[2];      // V0
-        }
-      }
-    }
+    image = rzv_model::Utils::bgr_to_yuv422(bgr_image, rzv_model::YUV422Format::YUYV);
 
     // Publish debug image if debug is enabled
     if (debug_ && debug_image_publisher_)
@@ -242,8 +220,26 @@ void HandLmk2dNode::process_image(sensor_msgs::msg::Image::SharedPtr msg)
     return;
   }
 
-  // TODO: Process the image with the model
-  // hand_detector_model_->process(image);
+  // Run hand detection model
+  auto input = rzv_model::ModelInput{ image, cv::Rect(0, 0, image.cols, image.rows) };
+  auto result = hand_detector_model_->run(input);
+
+  // Output the results
+  if (result)
+  {
+    auto detection_result = dynamic_cast<rzv_model::DetectionResult*>(result.get());
+    if (detection_result)
+    {
+      for (const auto& detection : detection_result->detections)
+      {
+        if (detection.is_valid)
+        {
+          RCLCPP_INFO(this->get_logger(), "Detected hand at: %d, %d, %d, %d", detection.bbox.x, detection.bbox.y,
+                      detection.bbox.width, detection.bbox.height);
+        }
+      }
+    }
+  }
 
   RCLCPP_DEBUG(this->get_logger(), "Finished processing image");
 }
