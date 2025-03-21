@@ -9,6 +9,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(rzv_model REQUIRED)
 
 # create target
@@ -30,6 +31,7 @@ target_include_directories(${TARGET_HAND_LMK_2D} PUBLIC
 ament_target_dependencies(${TARGET_HAND_LMK_2D}
   rclcpp
   sensor_msgs
+  geometry_msgs
   rzv_model
 )
 

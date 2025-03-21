@@ -4,13 +4,10 @@ from launch import LaunchDescription
 from launch_ros.actions import Node
 
 def generate_launch_description():
-    # Get the package directory
-    pkg_dir = get_package_share_directory('rzv_pose_estimation')
-
-    # Path to the test image
-    test_image_path = os.path.join(pkg_dir, 'config/test/hand.jpg')
 
     # Create image publisher node
+    pkg_dir = get_package_share_directory('rzv_pose_estimation')
+    test_image_path = os.path.join(pkg_dir, 'config/test/hand.jpg')
     image_publisher_node = Node(
         package='image_publisher',
         executable='image_publisher_node',
@@ -37,13 +34,32 @@ def generate_launch_description():
         }],
         remappings=[
             ('debug/converted_image', '/hand_landmark_2d/debug/converted_image'),
+            ('hand_bbox', '/hand_landmark_2d/hand_bbox'),
         ],
         output='screen',
-        arguments=['--ros-args', '--log-level', 'DEBUG']
+        arguments=['--ros-args', '--log-level', 'INFO']
+    )
+
+    # Add foxglove keypoint publisher node for bounding box visualization
+    pkg_dir = get_package_share_directory('foxglove_keypoint_publisher')
+    hand_config_path = os.path.join(pkg_dir, 'config/poses/bounding_box.yaml')
+    foxglove_hand_bbox_publisher_node = Node(
+        package='foxglove_keypoint_publisher',
+        executable='foxglove_keypoint_publisher_node',
+        name='foxglove_hand_bbox_publisher',
+        parameters=[{
+            'config_file': hand_config_path,
+        }],
+        remappings=[
+            ('/keypoint_poses', '/hand_landmark_2d/hand_bbox'),
+            ('/keypoint_visualization', '/keypoint_visualization')
+        ],
+        output='screen'
     )
 
     # Create and return launch description
     return LaunchDescription([
         image_publisher_node,
-        hand_landmark_node
+        hand_landmark_node,
+        foxglove_hand_bbox_publisher_node
     ])

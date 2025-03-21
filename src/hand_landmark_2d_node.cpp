@@ -1,12 +1,11 @@
-#include "rzv_pose_estimation/hand_landmark_2d_node.hpp"
-#include "rzv_model/yolo_hand_model.hpp"
-#include "rzv_model/hrnet_model.hpp"
-#include "rzv_model/utils.hpp"
 #include <thread>
 #include <mutex>
 #include <condition_variable>
 #include <queue>
 #include <atomic>
+#include <geometry_msgs/msg/pose.hpp>
+#include "rzv_pose_estimation/hand_landmark_2d_node.hpp"
+#include "rzv_model/utils.hpp"
 
 namespace rzv_pose_estimation
 {
@@ -115,6 +114,10 @@ HandLmk2dNode::HandLmk2dNode() : Node("hand_landmark_2d")
   subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
       image_topic, 10, std::bind(&HandLmk2dNode::image_callback, this, std::placeholders::_1));
 
+  // Create publisher for hand bounding boxes
+  hand_bbox_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("hand_bbox", 10);
+  RCLCPP_INFO(this->get_logger(), "Publishing hand bounding boxes to: %s", hand_bbox_publisher_->get_topic_name());
+
   // Create the model and load it
   hand_detector_model_ = std::make_unique<rzv_model::YOLOHandModel>();
   if (!hand_detector_model_->load(model_path_))
@@ -151,6 +154,7 @@ HandLmk2dNode::~HandLmk2dNode()
   RCLCPP_INFO(this->get_logger(), "Cleaning up resources...");
   subscription_.reset();
   hand_detector_model_.reset();
+  hand_bbox_publisher_.reset();
   if (debug_)
   {
     debug_image_publisher_.reset();
@@ -236,12 +240,66 @@ void HandLmk2dNode::process_image(sensor_msgs::msg::Image::SharedPtr msg)
         {
           RCLCPP_INFO(this->get_logger(), "Detected hand at: %d, %d, %d, %d", detection.bbox.x, detection.bbox.y,
                       detection.bbox.width, detection.bbox.height);
+
+          // Publish bounding box for visualization
+          publish_hand_bbox(detection.bbox);
         }
       }
     }
   }
 
   RCLCPP_DEBUG(this->get_logger(), "Finished processing image");
+}
+
+void HandLmk2dNode::publish_hand_bbox(const cv::Rect& bbox)
+{
+  // Create the pose array message for bounding box
+  auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+  pose_array->header.stamp = this->now();
+  pose_array->header.frame_id = "camera_frame";
+
+  // The 8 corners of a 3D bounding box
+  // We'll keep z=0 for 2D bounding box, but create all 8 points to match bounding_box.yaml
+  // The order must match the connections defined in the configuration
+
+  float x1 = static_cast<float>(bbox.x);
+  float y1 = static_cast<float>(bbox.y);
+  float x2 = static_cast<float>(bbox.x + bbox.width);
+  float y2 = static_cast<float>(bbox.y + bbox.height);
+  float z1 = 0.0f;  // Front plane
+  float z2 = 0.0f;  // Back plane (same as front for 2D bbox)
+
+  // Bottom face (z=0)
+  std::vector<std::array<float, 3>> corners = {
+    { x1, y1, z1 },  // 0: bottom-left-front
+    { x2, y1, z1 },  // 1: bottom-right-front
+    { x2, y2, z1 },  // 2: bottom-right-back
+    { x1, y2, z1 },  // 3: bottom-left-back
+
+    // Top face (z=0 for 2D bbox, would be z2 for 3D)
+    { x1, y1, z2 },  // 4: top-left-front
+    { x2, y1, z2 },  // 5: top-right-front
+    { x2, y2, z2 },  // 6: top-right-back
+    { x1, y2, z2 }   // 7: top-left-back
+  };
+
+  // Add each corner as a pose
+  for (const auto& corner : corners)
+  {
+    geometry_msgs::msg::Pose pose;
+    pose.position.x = corner[0];
+    pose.position.y = corner[1];
+    pose.position.z = corner[2];
+    pose.orientation.w = 1.0;  // Identity quaternion
+    pose.orientation.x = 0.0;
+    pose.orientation.y = 0.0;
+    pose.orientation.z = 0.0;
+
+    pose_array->poses.push_back(pose);
+  }
+
+  // Publish the pose array
+  hand_bbox_publisher_->publish(std::move(pose_array));
 }
 
 }  // namespace rzv_pose_estimation
