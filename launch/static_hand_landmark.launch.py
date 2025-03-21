@@ -38,7 +38,8 @@ def generate_launch_description():
         remappings=[
             ('debug/converted_image', '/hand_landmark_2d/debug/converted_image'),
         ],
-        output='screen'
+        output='screen',
+        arguments=['--ros-args', '--log-level', 'DEBUG']
     )
 
     # Create and return launch description
