@@ -15,7 +15,14 @@ def generate_launch_description():
         package='image_publisher',
         executable='image_publisher_node',
         name='image_publisher',
-        parameters=[{'filename': test_image_path, 'publish_rate': 2.0}]
+        parameters=[{
+            'filename': test_image_path,
+            'publish_rate': 1.0
+        }],
+        remappings=[
+            ('/camera_info', '/image_publisher/camera_info'),
+             ('/image_raw', '/image_publisher/image_raw'),
+       ]
     )
 
     # Create hand landmark node
@@ -23,6 +30,14 @@ def generate_launch_description():
         package='rzv_pose_estimation',
         executable='hand_landmark_2d',
         name='hand_landmark_2d',
+        parameters=[{
+            'image_topic': '/image_publisher/image_raw',
+            'processing_queue_size': 1,
+            'debug': True,  # Enable debug mode
+        }],
+        remappings=[
+            ('debug/converted_image', '/hand_landmark_2d/debug/converted_image'),
+        ],
         output='screen'
     )
 

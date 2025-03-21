@@ -1,28 +1,41 @@
 #pragma once
 
-#include <rclcpp/rclcpp.hpp>
-#include <sensor_msgs/msg/image.hpp>
+#include <memory>
+#include <string>
 
-namespace rzv_model
-{
-class HRNetModel;
-}
+#include "rclcpp/rclcpp.hpp"
+#include "sensor_msgs/msg/image.hpp"
+#include "rzv_model/yolo_hand_model.hpp"
+#include "rzv_model/hrnet_model.hpp"
 
 namespace rzv_pose_estimation
 {
+
+class ImageProcessor;
 
 class HandLmk2dNode : public rclcpp::Node
 {
 public:
   HandLmk2dNode();
-  ~HandLmk2dNode();
+  virtual ~HandLmk2dNode();
 
 private:
   void image_callback(const sensor_msgs::msg::Image::SharedPtr msg);
+  void process_image(sensor_msgs::msg::Image::SharedPtr msg);
 
+  // Subscription
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr subscription_;
+
+  // Publishers
+  rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr debug_image_publisher_;
+
+  // Model(s)
+  std::unique_ptr<rzv_model::YOLOHandModel> hand_detector_model_;
+  std::unique_ptr<rzv_model::HRNetModel> hand_landmark_model_;
+
   std::string model_path_;
-  std::unique_ptr<rzv_model::HRNetModel> model_;
+  bool debug_;
+  std::unique_ptr<ImageProcessor> image_processor_;
 };
 
 }  // namespace rzv_pose_estimation
