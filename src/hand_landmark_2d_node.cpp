@@ -238,8 +238,8 @@ void HandLmk2dNode::process_image(sensor_msgs::msg::Image::SharedPtr msg)
       {
         if (detection.is_valid)
         {
-          RCLCPP_INFO(this->get_logger(), "Detected hand at: %d, %d, %d, %d", detection.bbox.x, detection.bbox.y,
-                      detection.bbox.width, detection.bbox.height);
+          RCLCPP_INFO(this->get_logger(), "Detected hand at: %d, %d, %d, %d with score %0.2f", detection.bbox.x,
+                      detection.bbox.y, detection.bbox.width, detection.bbox.height, detection.confidence);
 
           // Publish bounding box for visualization
           publish_hand_bbox(detection.bbox);
