@@ -6,6 +6,7 @@
 #include <geometry_msgs/msg/pose.hpp>
 #include "rzv_pose_estimation/hand_landmark_2d_node.hpp"
 #include "rzv_model/utils.hpp"
+#include <unistd.h>
 
 namespace rzv_pose_estimation
 {
@@ -119,6 +120,18 @@ HandLmk2dNode::HandLmk2dNode() : Node("hand_landmark_2d")
   RCLCPP_INFO(this->get_logger(), "Publishing hand bounding boxes to: %s", hand_bbox_publisher_->get_topic_name());
 
   // Create the model and load it
+#if 1  // YOLOX debug
+  hand_detector_model_ = std::make_unique<rzv_model::YoloxModel>();
+  if (!hand_detector_model_->load(model_path_))
+  {
+    RCLCPP_ERROR(this->get_logger(), "Failed to load YOLO model");
+  }
+  else
+  {
+    RCLCPP_INFO(this->get_logger(), "YOLO hand model loaded successfully");
+  }
+#endif
+#if 0
   hand_detector_model_ = std::make_unique<rzv_model::YOLOHandModel>();
   if (!hand_detector_model_->load(model_path_))
   {
@@ -128,6 +141,7 @@ HandLmk2dNode::HandLmk2dNode() : Node("hand_landmark_2d")
   {
     RCLCPP_INFO(this->get_logger(), "YOLO hand model loaded successfully");
   }
+#endif
 
   // Create debug image publisher if debug is enabled
   if (debug_)
@@ -137,14 +151,14 @@ HandLmk2dNode::HandLmk2dNode() : Node("hand_landmark_2d")
   }
 
 #if 0
-hand_landmark_model_ = std::make_unique<rzv_model::HRNetModel>();
+hand_landmark_model_ = std::make_unique<rzv_model::HRNetV2Model>();
   if (!hand_landmark_model_->load(model_path_))
   {
-    RCLCPP_ERROR(this->get_logger(), "Failed to load HRNet model");
+    RCLCPP_ERROR(this->get_logger(), "Failed to load HRNetV2 model");
   }
   else
   {
-    RCLCPP_INFO(this->get_logger(), "HRNet model loaded successfully");
+    RCLCPP_INFO(this->get_logger(), "HRNetV2 model loaded successfully");
   }
 #endif
 }
@@ -186,8 +200,10 @@ void HandLmk2dNode::process_image(sensor_msgs::msg::Image::SharedPtr msg)
 
   // Convert the image to YUV422 (YUY2) format which is what our model expects
   cv::Mat image;
+
   if (msg->encoding == "bgr8")
   {
+
     // Convert BGR to YUV422 (yuv422_yuy2)
     cv::Mat bgr_image(msg->height, msg->width, CV_8UC3, const_cast<unsigned char*>(msg->data.data()));
     image = rzv_model::Utils::bgr_to_yuv422(bgr_image, rzv_model::YUV422Format::YUYV);
@@ -212,6 +228,22 @@ void HandLmk2dNode::process_image(sensor_msgs::msg::Image::SharedPtr msg)
       debug_image_publisher_->publish(std::move(debug_msg));
       RCLCPP_DEBUG(this->get_logger(), "Published debug YUV422 converted image");
     }
+
+#if 0
+    // save the image raw data to a file only if it doesn't already exist
+    std::string dir_path = "/home/ubuntu/ws";
+    std::string filename = dir_path + "/image_" + std::to_string(msg->header.stamp.sec) + ".yuv";
+    if (access(filename.c_str(), F_OK) != 0)
+    {
+      FILE* file = fopen(filename.c_str(), "wb");
+      if (file)
+      {
+        fwrite(image.data, 1, image.total() * image.elemSize(), file);
+        fclose(file);
+        RCLCPP_INFO(this->get_logger(), "Saved YUV422 image to: %s", filename.c_str());
+      }
+    }
+#endif
   }
   else if (msg->encoding == "yuv422" || msg->encoding == "yuv422_yuy2")
   {
@@ -231,7 +263,8 @@ void HandLmk2dNode::process_image(sensor_msgs::msg::Image::SharedPtr msg)
   // Output the results
   if (result)
   {
-    auto detection_result = dynamic_cast<rzv_model::DetectionResult*>(result.get());
+    // auto detection_result = dynamic_cast<rzv_model::DetectionResult*>(result.get());
+    auto detection_result = dynamic_cast<rzv_model::YOLOXDetectionResult*>(result.get());
     if (detection_result)
     {
       for (const auto& detection : detection_result->detections)

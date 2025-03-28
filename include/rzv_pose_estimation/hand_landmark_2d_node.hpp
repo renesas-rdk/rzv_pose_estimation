@@ -5,8 +5,8 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <geometry_msgs/msg/pose_array.hpp>
-#include "rzv_model/yolo_hand_model.hpp"
-#include "rzv_model/hrnet_model.hpp"
+
+#include "rzv_model/hrnetv2_hand_landmark_model.hpp"
 
 namespace rzv_pose_estimation
 {
@@ -16,8 +16,8 @@ class ImageProcessor;
 class HandLmk2dNode : public rclcpp::Node
 {
 public:
-  HandLmk2dNode();
-  virtual ~HandLmk2dNode();
+  explicit HandLmk2dNode();
+  ~HandLmk2dNode();
 
 private:
   void image_callback(const sensor_msgs::msg::Image::SharedPtr msg);
@@ -32,8 +32,11 @@ private:
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr hand_bbox_publisher_;
 
   // Model(s)
-  std::unique_ptr<rzv_model::YOLOHandModel> hand_detector_model_;
-  std::unique_ptr<rzv_model::HRNetModel> hand_landmark_model_;
+  // std::unique_ptr<rzv_model::YOLOHandModel> hand_detector_model_;
+#if 1  // YOLOX debug
+  std::unique_ptr<rzv_model::YoloxModel> hand_detector_model_;
+#endif
+  std::unique_ptr<rzv_model::HRNetV2Model> hand_landmark_model_;
 
   std::string model_path_;
   bool debug_;

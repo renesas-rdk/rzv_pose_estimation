@@ -13,22 +13,22 @@ find_package(geometry_msgs REQUIRED)
 find_package(rzv_model REQUIRED)
 
 # create target
-set(TARGET_HAND_LMK_2D hand_landmark_2d)
-add_executable(${TARGET_HAND_LMK_2D}
-  src/hand_landmark_2d_node.cpp
+set(TARGET_HAND_LMK hand_landmark_estimation)
+add_executable(${TARGET_HAND_LMK}
+  src/hand_landmark_estimation_node.cpp
 )
 
 # include directories
-target_include_directories(${TARGET_HAND_LMK_2D} PUBLIC
+target_include_directories(${TARGET_HAND_LMK} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
-target_include_directories(${TARGET_HAND_LMK_2D} PUBLIC
+target_include_directories(${TARGET_HAND_LMK} PUBLIC
   $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
 )
 
 # ROS2 dependencies
-ament_target_dependencies(${TARGET_HAND_LMK_2D}
+ament_target_dependencies(${TARGET_HAND_LMK}
   rclcpp
   sensor_msgs
   geometry_msgs
@@ -36,7 +36,7 @@ ament_target_dependencies(${TARGET_HAND_LMK_2D}
 )
 
 install(
-  TARGETS ${TARGET_HAND_LMK_2D} EXPORT ${TARGET_HAND_LMK_2D}
+  TARGETS ${TARGET_HAND_LMK} EXPORT ${TARGET_HAND_LMK}
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}
@@ -60,8 +60,8 @@ install(DIRECTORY
 )
 
 ament_export_include_directories(include)
-ament_export_libraries(${TARGET_HAND_LMK_2D})
-ament_export_targets(${TARGET_HAND_LMK_2D})
+ament_export_libraries(${TARGET_HAND_LMK})
+ament_export_targets(${TARGET_HAND_LMK})
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

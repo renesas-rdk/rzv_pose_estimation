@@ -1,0 +1,198 @@
+#include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <queue>
+#include <atomic>
+#include <unistd.h>
+#include <geometry_msgs/msg/pose.hpp>
+#include <rclcpp/executors/multi_threaded_executor.hpp>
+
+#include "rzv_pose_estimation/hand_landmark_estimation_node.hpp"
+#include "rzv_model/utils.hpp"
+
+namespace rzv_pose_estimation
+{
+
+HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimation")
+{
+  RCLCPP_INFO(this->get_logger(), "Node hand landmark estimation started!");
+
+  // Declare parameters with default values
+  this->declare_parameter("model_path", "");
+  this->declare_parameter("processing_queue_size", 5);
+  this->declare_parameter("confidence_threshold", 0.5f);
+  this->declare_parameter("processing_threads", 1);  // Default to 1 for sequential processing
+
+  // Get parameters
+  model_path_ = this->get_parameter("model_path").as_string();
+  int queue_size = this->get_parameter("processing_queue_size").as_int();
+  confidence_threshold_ = this->get_parameter("confidence_threshold").as_double();
+
+  // Create a mutually exclusive callback group - ensures one callback runs at a time
+  callback_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+
+  // Configure QoS with queue depth and frame dropping policy
+  auto qos = rclcpp::QoS(queue_size);
+  qos.keep_last(queue_size);  // Only keep latest frames
+  qos.reliable();             // Or use best_effort() for more aggressive dropping
+  qos.durability_volatile();  // Don't persist old messages
+
+  // Set subscription options with callback group
+  rclcpp::SubscriptionOptions options;
+  options.callback_group = callback_group_;
+
+  // Create subscription to image topic
+  image_subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
+      "/image_raw", qos, std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), options);
+
+  // Create publisher for hand landmarks
+  landmark_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("hand_landmarks", 10);
+
+  // Log configuration
+  RCLCPP_INFO(this->get_logger(), "HandLandmarkEstimation initialized");
+  RCLCPP_INFO(this->get_logger(), "Model path: %s", model_path_.c_str());
+  RCLCPP_INFO(this->get_logger(), "Image processing queue size: %d", queue_size);
+  RCLCPP_INFO(this->get_logger(), "Confidence threshold: %.2f", confidence_threshold_);
+  RCLCPP_INFO(this->get_logger(), "Subscribing to image topic: %s", image_subscription_->get_topic_name());
+  RCLCPP_INFO(this->get_logger(), "Publishing hand landmarks to: %s", landmark_publisher_->get_topic_name());
+
+  // Create the model and load it
+  landmark_model_ = std::make_unique<rzv_model::HRNetV2HandLandmarkModel>();
+  RCLCPP_INFO(this->get_logger(), "Using HRNetV2 Hand Landmark model");
+
+  // Set model parameters
+  landmark_model_->set_confidence_threshold(confidence_threshold_);
+
+  // Load the model
+  if (!landmark_model_->load(model_path_))
+  {
+    RCLCPP_ERROR(this->get_logger(), "Failed to load HRNetV2 Hand Landmark model from %s", model_path_.c_str());
+  }
+  else
+  {
+    RCLCPP_INFO(this->get_logger(), "HRNetV2 Hand Landmark model loaded successfully");
+  }
+}
+
+HandLandmarkEstimation::~HandLandmarkEstimation()
+{
+  RCLCPP_INFO(this->get_logger(), "Cleaning up resources...");
+  image_subscription_.reset();
+  landmark_publisher_.reset();
+  landmark_model_.reset();
+}
+
+void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::SharedPtr msg)
+{
+  // Quick check - don't process if model not loaded
+  if (!landmark_model_ || !landmark_model_->is_loaded())
+  {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000, "Model not loaded, skipping processing");
+    return;
+  }
+
+  // Log that we received an image (throttled)
+  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "Received image: %dx%d, encoding: %s", msg->width,
+                       msg->height, msg->encoding.c_str());
+
+  RCLCPP_DEBUG(this->get_logger(), "Processing image in executor thread");
+
+  // Convert the image to YUV422 (YUY2) format which is what our model expects
+  cv::Mat image;
+
+  try
+  {
+    if (msg->encoding == "bgr8")
+    {
+      // Convert BGR to YUV422 (yuv422_yuy2)
+      cv::Mat bgr_image(msg->height, msg->width, CV_8UC3, const_cast<unsigned char*>(msg->data.data()));
+      image = rzv_model::Utils::bgr_to_yuv422(bgr_image, rzv_model::YUV422Format::YUYV);
+    }
+    else if (msg->encoding == "rgba8")
+    {
+      // Convert RGBA to YUV422 (yuv422_yuy2)
+      cv::Mat rgba_image(msg->height, msg->width, CV_8UC4, const_cast<unsigned char*>(msg->data.data()));
+      image = rzv_model::Utils::rgba_to_yuv422(rgba_image, rzv_model::YUV422Format::YUYV);
+    }
+    else if (msg->encoding == "yuv422" || msg->encoding == "yuv422_yuy2")
+    {
+      // Already in YUV422_YUY2 format, just create a view (zero-copy)
+      image = cv::Mat(msg->height, msg->width, CV_8UC2, const_cast<unsigned char*>(msg->data.data()));
+    }
+    else
+    {
+      RCLCPP_ERROR(this->get_logger(), "Unsupported image encoding: %s", msg->encoding.c_str());
+      return;
+    }
+
+    // Run hand landmark estimation model
+    auto input = rzv_model::ModelInput{ image, cv::Rect(0, 0, image.cols, image.rows) };
+    auto result = landmark_model_->run(input);
+
+    // Output the results
+    if (result)
+    {
+      auto landmark_result = dynamic_cast<rzv_model::KeyPointResult*>(result.get());
+      if (landmark_result && !landmark_result->keypoints.empty())
+      {
+        // Create pose array for all landmarks
+        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+        pose_array->header.stamp = this->now();
+        pose_array->header.frame_id = "camera_frame";
+
+        // Add each landmark as a pose
+        for (const auto& landmark : landmark_result->keypoints)
+        {
+          geometry_msgs::msg::Pose pose;
+          pose.position.x = landmark.x;
+          pose.position.y = landmark.y;
+          pose.position.z = landmark.confidence;  // Store confidence in z
+          pose.orientation.w = 1.0;               // Identity quaternion
+          pose.orientation.x = 0.0;
+          pose.orientation.y = 0.0;
+          pose.orientation.z = 0.0;
+
+          pose_array->poses.push_back(pose);
+        }
+
+        // Publish the landmarks
+        landmark_publisher_->publish(std::move(pose_array));
+
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "Published %zu hand landmarks",
+                             landmark_result->keypoints.size());
+      }
+      else
+      {
+        RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
+      }
+    }
+  }
+  catch (const std::exception& e)
+  {
+    RCLCPP_ERROR(this->get_logger(), "Error processing image: %s", e.what());
+  }
+
+  RCLCPP_DEBUG(this->get_logger(), "Finished processing image");
+}
+
+}  // namespace rzv_pose_estimation
+
+int main(int argc, char* argv[])
+{
+  rclcpp::init(argc, argv);
+
+  // Create node first to access parameters
+  auto node = std::make_shared<rzv_pose_estimation::HandLandmarkEstimation>();
+
+  // Get processing threads from parameter
+  int thread_count = node->get_parameter("processing_threads").as_int();
+
+  // Create multi-threaded executor with configured threads
+  rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(), thread_count);
+
+  executor.add_node(node);
+  executor.spin();
+
+  rclcpp::shutdown();
+  return 0;
+}

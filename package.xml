@@ -3,7 +3,7 @@
 <package format="3">
   <name>rzv_pose_estimation</name>
   <version>0.0.2</version>
-  <description>RZV ROS2 package for pose estimation</description>
+  <description>Pose estimation package for Renesas RZ/V2H</description>
   <maintainer email="baoan.du.xj@renesas.com">Baoan Du</maintainer>
   <license>Apache License 2.0</license>
 
