@@ -36,6 +36,7 @@ def generate_launch_description():
             # subscribe to image raw topic
             ('/image_raw', '/image_publisher/image_raw'),
             # publish hand landmark topic
+            ('/bounding_box', '/hand_landmark_estimation/bounding_box'),
             ('/hand_landmarks', '/hand_landmark_estimation/hand_landmarks'),
         ],
         output='screen',
@@ -44,7 +45,7 @@ def generate_launch_description():
 
     # Add foxglove keypoint publisher node for bounding box visualization
     pkg_dir = get_package_share_directory('foxglove_keypoint_publisher')
-    pose_config_path = os.path.join(pkg_dir, 'config/poses/hand_landmarks.yaml')
+    pose_config_path = os.path.join(pkg_dir, 'config/poses/bounding_box.yaml')
     foxglove_hand_bbox_publisher_node = Node(
         package='foxglove_keypoint_publisher',
         executable='foxglove_keypoint_publisher_node',
@@ -54,9 +55,28 @@ def generate_launch_description():
         }],
         remappings=[
             # subscribe to bounding box topic
+            ('/keypoint_poses', '/hand_landmark_estimation/bounding_box'),
+            # publish visualization topic
+            ('/keypoint_visualization', '/hand_landmark_estimation/bbox_visualization')
+        ],
+        output='screen'
+    )
+
+    # Add foxglove keypoint publisher node for hand landmark visualization
+    pkg_dir = get_package_share_directory('foxglove_keypoint_publisher')
+    pose_config_path = os.path.join(pkg_dir, 'config/poses/hand_landmarks.yaml')
+    foxglove_hand_landmark_publisher_node = Node(
+        package='foxglove_keypoint_publisher',
+        executable='foxglove_keypoint_publisher_node',
+        name='foxglove_hand_landmark_publisher',
+        parameters=[{
+            'config_file': pose_config_path,
+        }],
+        remappings=[
+            # subscribe to bounding box topic
             ('/keypoint_poses', '/hand_landmark_estimation/hand_landmarks'),
             # publish visualization topic
-            ('/keypoint_visualization', '/keypoint_visualization')
+            ('/keypoint_visualization', '/hand_landmark_estimation/landmarks_visualization')
         ],
         output='screen'
     )
@@ -65,5 +85,6 @@ def generate_launch_description():
     return LaunchDescription([
         image_publisher_node,
         hand_landmark_estimation_node,
-        foxglove_hand_bbox_publisher_node
+        foxglove_hand_bbox_publisher_node,
+        foxglove_hand_landmark_publisher_node
     ])
