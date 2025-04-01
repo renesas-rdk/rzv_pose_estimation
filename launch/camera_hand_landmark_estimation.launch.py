@@ -25,7 +25,7 @@ def generate_launch_description():
         name='hand_landmark_estimation',
         parameters=[{
             'processing_queue_size': 1,
-            'confidence_threshold': 0.4,
+            'confidence_threshold': 0.7,
         }],
         remappings=[
             # subscribe to image raw topic

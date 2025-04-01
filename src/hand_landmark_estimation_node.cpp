@@ -79,7 +79,6 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   // Create the model and load it
   landmark_model_ = std::make_unique<rzv_model::HRNetV2HandLandmarkModel>();
   RCLCPP_INFO(this->get_logger(), "Using HRNetV2 Hand Landmark model");
-  landmark_model_->set_confidence_threshold(confidence_threshold_);
   if (!landmark_model_->load(landmark_model_path_))
   {
     RCLCPP_ERROR(this->get_logger(), "Failed to load HRNetV2 Hand Landmark model from %s",
