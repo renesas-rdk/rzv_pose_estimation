@@ -148,39 +148,36 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     auto hand_input = rzv_model::ModelInput{ image, cv::Rect(0, 0, image.cols, image.rows) };
     auto hand_result = hand_detect_model_->run(hand_input);
     cv::Rect first_hand_bbox;
+
     if (hand_result)
     {
-      auto detection_result = dynamic_cast<rzv_model::YOLOXDetectionResult*>(hand_result.get());
-      if (detection_result)
+      // Create pose array for all valid detections
+      auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+      pose_array->header.stamp = this->now();
+      pose_array->header.frame_id = "camera_frame";
+
+      for (const auto& detection : hand_result->detections)
       {
-        // Create pose array for all valid detections
-        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
-        pose_array->header.stamp = this->now();
-        pose_array->header.frame_id = "camera_frame";
-
-        for (const auto& detection : detection_result->detections)
+        if (detection.is_valid)
         {
-          if (detection.is_valid)
-          {
-            has_valid_detections = true;
-            RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
-                                 "Detected %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
-                                 detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height,
-                                 detection.confidence);
+          has_valid_detections = true;
+          RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+                               "Detected %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
+                               detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height,
+                               detection.confidence);
 
-            // Add bounding box to the pose array with class label and confidence
-            rzv_model::Utils::encode_bounding_box_to_poses(*pose_array, detection.bbox, detection.class_name,
-                                                           detection.class_id, detection.confidence);
-            first_hand_bbox = detection.bbox;
-            break;  // Only take the first valid detection
-          }
+          // Add bounding box to the pose array with class label and confidence
+          rzv_model::Utils::encode_bounding_box_to_poses(*pose_array, detection.bbox, detection.class_name,
+                                                         detection.class_id, detection.confidence);
+          first_hand_bbox = detection.bbox;
+          break;  // Only take the first valid detection
         }
+      }
 
-        // Publish only if we have valid detections
-        if (has_valid_detections)
-        {
-          bbox_publisher_->publish(std::move(pose_array));
-        }
+      // Publish only if we have valid detections
+      if (has_valid_detections)
+      {
+        bbox_publisher_->publish(std::move(pose_array));
       }
     }
 
@@ -188,42 +185,39 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     if (has_valid_detections)
     {
       auto landmark_input = rzv_model::ModelInput{ image, first_hand_bbox };
-      auto result = landmark_model_->run(landmark_input);
-      if (result)
+      auto landmark_result = landmark_model_->run(landmark_input);
+
+      if (landmark_result && !landmark_result->keypoints.empty())
       {
-        auto landmark_result = dynamic_cast<rzv_model::KeyPointResult*>(result.get());
-        if (landmark_result && !landmark_result->keypoints.empty())
+        // Create pose array for all landmarks
+        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+        pose_array->header.stamp = this->now();
+        pose_array->header.frame_id = "camera_frame";
+
+        // Add each landmark as a pose
+        for (const auto& landmark : landmark_result->keypoints)
         {
-          // Create pose array for all landmarks
-          auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
-          pose_array->header.stamp = this->now();
-          pose_array->header.frame_id = "camera_frame";
+          geometry_msgs::msg::Pose pose;
+          pose.position.x = landmark.x;
+          pose.position.y = landmark.y;
+          pose.position.z = landmark.confidence;  // Store confidence in z
+          pose.orientation.w = 1.0;               // Identity quaternion
+          pose.orientation.x = 0.0;
+          pose.orientation.y = 0.0;
+          pose.orientation.z = 0.0;
 
-          // Add each landmark as a pose
-          for (const auto& landmark : landmark_result->keypoints)
-          {
-            geometry_msgs::msg::Pose pose;
-            pose.position.x = landmark.x;
-            pose.position.y = landmark.y;
-            pose.position.z = landmark.confidence;  // Store confidence in z
-            pose.orientation.w = 1.0;               // Identity quaternion
-            pose.orientation.x = 0.0;
-            pose.orientation.y = 0.0;
-            pose.orientation.z = 0.0;
-
-            pose_array->poses.push_back(pose);
-          }
-
-          // Publish the landmarks
-          landmark_publisher_->publish(std::move(pose_array));
-
-          RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "Published %zu hand landmarks",
-                               landmark_result->keypoints.size());
+          pose_array->poses.push_back(pose);
         }
-        else
-        {
-          RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
-        }
+
+        // Publish the landmarks
+        landmark_publisher_->publish(std::move(pose_array));
+
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "Published %zu hand landmarks",
+                             landmark_result->keypoints.size());
+      }
+      else
+      {
+        RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
       }
     }
   }
