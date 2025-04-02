@@ -7,7 +7,6 @@
 #include <sensor_msgs/msg/image.hpp>
 #include <geometry_msgs/msg/pose_array.hpp>
 
-#include "rzv_model/hrnetv2_hand_landmark_model.hpp"
 #include "rzv_model/yolox_hand_model.hpp"
 
 namespace rzv_pose_estimation
@@ -31,14 +30,14 @@ private:
 
   // Model(s)
   std::unique_ptr<rzv_model::YoloxHandModel> hand_detect_model_;
-  std::unique_ptr<rzv_model::HRNetV2HandLandmarkModel> landmark_model_;
+  std::unique_ptr<rzv_model::BaseModel> landmark_model_;
 
   // Callback group
   rclcpp::CallbackGroup::SharedPtr callback_group_;
 
-  std::string model_path_;
   std::string hand_detect_model_path_;
   std::string landmark_model_path_;
+  std::string landmark_model_type_;
   float confidence_threshold_;
 };
 

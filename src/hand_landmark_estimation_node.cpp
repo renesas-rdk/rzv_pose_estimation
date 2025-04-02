@@ -8,6 +8,9 @@
 #include <rclcpp/executors/multi_threaded_executor.hpp>
 
 #include "rzv_pose_estimation/hand_landmark_estimation_node.hpp"
+#include "rzv_model/yolox_hand_model.hpp"
+#include "rzv_model/hrnetv2_hand_landmark_model.hpp"
+#include "rzv_model/rtmpose_hand_model.hpp"
 #include "rzv_model/utils.hpp"
 
 namespace rzv_pose_estimation
@@ -23,10 +26,12 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   this->declare_parameter("processing_queue_size", 5);
   this->declare_parameter("confidence_threshold", 0.5f);
   this->declare_parameter("processing_threads", 1);  // Default to 1 for sequential processing
+  this->declare_parameter("landmark_model_type", "hrnetv2_hand_landmark");
 
   // Get parameters
   hand_detect_model_path_ = this->get_parameter("hand_detect_model_path").as_string();
   landmark_model_path_ = this->get_parameter("landmark_model_path").as_string();
+  landmark_model_type_ = this->get_parameter("landmark_model_type").as_string();
   int queue_size = this->get_parameter("processing_queue_size").as_int();
   confidence_threshold_ = this->get_parameter("confidence_threshold").as_double();
 
@@ -54,14 +59,15 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   // Log configuration
   RCLCPP_INFO(this->get_logger(), "HandLandmarkEstimation initialized");
   RCLCPP_INFO(this->get_logger(), "Hand detection model path: %s", hand_detect_model_path_.c_str());
-  RCLCPP_INFO(this->get_logger(), "Hand landmakr model path: %s", landmark_model_path_.c_str());
+  RCLCPP_INFO(this->get_logger(), "Hand landmark model path: %s", landmark_model_path_.c_str());
+  RCLCPP_INFO(this->get_logger(), "Hand landmark model type: %s", landmark_model_type_.c_str());
   RCLCPP_INFO(this->get_logger(), "Image processing queue size: %d", queue_size);
   RCLCPP_INFO(this->get_logger(), "Confidence threshold: %.2f", confidence_threshold_);
   RCLCPP_INFO(this->get_logger(), "Subscribing to image topic: %s", image_subscription_->get_topic_name());
   RCLCPP_INFO(this->get_logger(), "Publishing hand bounding boxes to: %s", bbox_publisher_->get_topic_name());
   RCLCPP_INFO(this->get_logger(), "Publishing hand landmarks to: %s", landmark_publisher_->get_topic_name());
 
-  // Create the hand detection model and load it
+  // Create the hand detection model
   hand_detect_model_ = std::make_unique<rzv_model::YoloxHandModel>();
   RCLCPP_INFO(this->get_logger(), "Using YOLOX Hand model");
   hand_detect_model_->set_confidence_threshold(confidence_threshold_);
@@ -76,17 +82,31 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
     RCLCPP_INFO(this->get_logger(), "YOLOX Hand detection model loaded successfully");
   }
 
-  // Create the model and load it
-  landmark_model_ = std::make_unique<rzv_model::HRNetV2HandLandmarkModel>();
-  RCLCPP_INFO(this->get_logger(), "Using HRNetV2 Hand Landmark model");
-  if (!landmark_model_->load(landmark_model_path_))
+  // Create the landmark model based on type
+  if (landmark_model_type_ == "hrnetv2_hand_landmark")
   {
-    RCLCPP_ERROR(this->get_logger(), "Failed to load HRNetV2 Hand Landmark model from %s",
-                 landmark_model_path_.c_str());
+    landmark_model_ = std::make_unique<rzv_model::HRNetV2HandLandmarkModel>();
+  }
+  else if (landmark_model_type_ == "rtmpose_hand")
+  {
+    landmark_model_ = std::make_unique<rzv_model::RTMPoseHandModel>();
   }
   else
   {
-    RCLCPP_INFO(this->get_logger(), "HRNetV2 Hand Landmark model loaded successfully");
+    RCLCPP_WARN(this->get_logger(), "Unrecognized landmark model type: %s, using HRNetV2 by default",
+                landmark_model_type_.c_str());
+    landmark_model_ = std::make_unique<rzv_model::HRNetV2Model>();
+  }
+  RCLCPP_INFO(this->get_logger(), "Using %s model for hand landmark estimation", landmark_model_type_.c_str());
+
+  // Load the landmark model
+  if (!landmark_model_->load(landmark_model_path_))
+  {
+    RCLCPP_ERROR(this->get_logger(), "Failed to load Hand Landmark model from %s", landmark_model_path_.c_str());
+  }
+  else
+  {
+    RCLCPP_INFO(this->get_logger(), "Hand Landmark model loaded successfully");
   }
 }
 
@@ -146,7 +166,7 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     // Run hand detection model
     bool has_valid_detections = false;
     auto hand_input = rzv_model::ModelInput{ image, cv::Rect(0, 0, image.cols, image.rows) };
-    auto hand_result = hand_detect_model_->run(hand_input);
+    auto hand_result = hand_detect_model_->run<rzv_model::YOLOXDetectionResult>(hand_input);
     cv::Rect first_hand_bbox;
 
     if (hand_result)
@@ -185,7 +205,7 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     if (has_valid_detections)
     {
       auto landmark_input = rzv_model::ModelInput{ image, first_hand_bbox };
-      auto landmark_result = landmark_model_->run(landmark_input);
+      auto landmark_result = landmark_model_->run<rzv_model::KeyPointResult>(landmark_input);
 
       if (landmark_result && !landmark_result->keypoints.empty())
       {

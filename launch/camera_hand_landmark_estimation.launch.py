@@ -26,6 +26,7 @@ def generate_launch_description():
         parameters=[{
             'processing_queue_size': 1,
             'confidence_threshold': 0.7,
+            'landmark_model_type': 'rtmpose_hand', # 'rtmpose_hand' or 'hrnetv2_hand_landmark'
         }],
         remappings=[
             # subscribe to image raw topic
