@@ -12,6 +12,7 @@
 #include "rzv_model/yolox_hand_model.hpp"
 #include "rzv_model/hrnetv2_hand_landmark_model.hpp"
 #include "rzv_model/rtmpose_hand_model.hpp"
+#include "rzv_model/mediapipe_hand_landmark_model.hpp"
 #include "rzv_model/utils.hpp"
 
 namespace rzv_pose_estimation
@@ -97,6 +98,10 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   else if (landmark_model_type_ == "rtmpose_hand")
   {
     landmark_model_ = std::make_unique<rzv_model::RTMPoseHandModel>();
+  }
+  else if (landmark_model_type_ == "mediapipe_hand_landmark")
+  {
+    landmark_model_ = std::make_unique<rzv_model::MediaPipeHandLandmarkModel>();
   }
   else
   {

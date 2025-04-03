@@ -25,9 +25,9 @@ def generate_launch_description():
         name='hand_landmark_estimation',
         parameters=[{
             'confidence_threshold': 0.7,
-            'landmark_model_type': 'hrnetv2_hand_landmark', # 'rtmpose_hand' or 'hrnetv2_hand_landmark'
+            'landmark_model_type': 'mediapipe_hand_landmark', # 'rtmpose_hand' or 'hrnetv2_hand_landmark' or 'mediapipe_hand_landmark'
             'smoothing_enabled': True, # Enable EMA smoothing
-            'smoothing_factor': 0.7,
+            'smoothing_factor': 0.6, # (0-1), higher = more smoothing
         }],
         remappings=[
             # subscribe to image raw topic
