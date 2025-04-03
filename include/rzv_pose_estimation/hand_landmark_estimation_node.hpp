@@ -39,6 +39,11 @@ private:
   std::string landmark_model_path_;
   std::string landmark_model_type_;
   float confidence_threshold_;
+
+  // Parameters for EMA smoothing
+  bool smoothing_enabled_;
+  double smoothing_factor_;
+  std::vector<rzv_model::KeyPoint> prev_landmarks_;
 };
 
 }  // namespace rzv_pose_estimation

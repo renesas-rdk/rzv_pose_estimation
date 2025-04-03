@@ -4,6 +4,7 @@
 #include <queue>
 #include <atomic>
 #include <unistd.h>
+#include <vector>
 #include <geometry_msgs/msg/pose.hpp>
 #include <rclcpp/executors/multi_threaded_executor.hpp>
 
@@ -23,10 +24,12 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   // Declare parameters with default values
   this->declare_parameter("landmark_model_path", "");
   this->declare_parameter("hand_detect_model_path", "");
-  this->declare_parameter("processing_queue_size", 5);
+  this->declare_parameter("processing_queue_size", 1);
   this->declare_parameter("confidence_threshold", 0.5f);
   this->declare_parameter("processing_threads", 1);  // Default to 1 for sequential processing
   this->declare_parameter("landmark_model_type", "hrnetv2_hand_landmark");
+  this->declare_parameter("smoothing_enabled", true);
+  this->declare_parameter("smoothing_factor", 0.7);  // EMA smoothing factor (0-1), higher = more smoothing
 
   // Get parameters
   hand_detect_model_path_ = this->get_parameter("hand_detect_model_path").as_string();
@@ -34,6 +37,8 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   landmark_model_type_ = this->get_parameter("landmark_model_type").as_string();
   int queue_size = this->get_parameter("processing_queue_size").as_int();
   confidence_threshold_ = this->get_parameter("confidence_threshold").as_double();
+  smoothing_enabled_ = this->get_parameter("smoothing_enabled").as_bool();
+  smoothing_factor_ = this->get_parameter("smoothing_factor").as_double();
 
   // Create a mutually exclusive callback group - ensures one callback runs at a time
   callback_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -66,6 +71,8 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   RCLCPP_INFO(this->get_logger(), "Subscribing to image topic: %s", image_subscription_->get_topic_name());
   RCLCPP_INFO(this->get_logger(), "Publishing hand bounding boxes to: %s", bbox_publisher_->get_topic_name());
   RCLCPP_INFO(this->get_logger(), "Publishing hand landmarks to: %s", landmark_publisher_->get_topic_name());
+  RCLCPP_INFO(this->get_logger(), "Smoothing enabled: %s", smoothing_enabled_ ? "true" : "false");
+  RCLCPP_INFO(this->get_logger(), "Smoothing factor: %.2f", smoothing_factor_);
 
   // Create the hand detection model
   hand_detect_model_ = std::make_unique<rzv_model::YoloxHandModel>();
@@ -209,6 +216,21 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
 
       if (landmark_result && !landmark_result->keypoints.empty())
       {
+        // Apply EMA (exponential moving average) smoothing if enabled
+        if (smoothing_enabled_ && !prev_landmarks_.empty() &&
+            prev_landmarks_.size() == landmark_result->keypoints.size())
+        {
+          for (size_t i = 0; i < landmark_result->keypoints.size(); i++)
+          {
+            landmark_result->keypoints[i].x =
+                smoothing_factor_ * prev_landmarks_[i].x + (1.0 - smoothing_factor_) * landmark_result->keypoints[i].x;
+            landmark_result->keypoints[i].y =
+                smoothing_factor_ * prev_landmarks_[i].y + (1.0 - smoothing_factor_) * landmark_result->keypoints[i].y;
+          }
+        }
+        // Save current landmarks for next frame
+        prev_landmarks_ = landmark_result->keypoints;
+
         // Create pose array for all landmarks
         auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
         pose_array->header.stamp = this->now();
@@ -237,8 +259,15 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
       }
       else
       {
+        // Clear previous landmarks if no detection in current frame
+        prev_landmarks_.clear();
         RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
       }
+    }
+    else
+    {
+      // Clear previous landmarks if no detection in current frame
+      prev_landmarks_.clear();
     }
   }
   catch (const std::exception& e)

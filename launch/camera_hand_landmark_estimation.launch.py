@@ -24,9 +24,10 @@ def generate_launch_description():
         executable='hand_landmark_estimation',
         name='hand_landmark_estimation',
         parameters=[{
-            'processing_queue_size': 1,
             'confidence_threshold': 0.7,
-            'landmark_model_type': 'rtmpose_hand', # 'rtmpose_hand' or 'hrnetv2_hand_landmark'
+            'landmark_model_type': 'hrnetv2_hand_landmark', # 'rtmpose_hand' or 'hrnetv2_hand_landmark'
+            'smoothing_enabled': True, # Enable EMA smoothing
+            'smoothing_factor': 0.7,
         }],
         remappings=[
             # subscribe to image raw topic
