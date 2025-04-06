@@ -24,6 +24,38 @@ This package provides ROS2 nodes for:
 - Integration with Foxglove Studio for visualization
 - Multi-threaded processing support
 
+## Nodes
+
+### HandLandmarkEstimation
+
+This node performs hand detection and landmark estimation on incoming image streams.
+
+#### Parameters
+
+| Parameter Name | Data Type | Default | Description |
+|----------------|-----------|---------|-------------|
+| `landmark_model_path` | string | "" | Path to the landmark model file |
+| `hand_detect_model_path` | string | "" | Path to the hand detection model file |
+| `processing_queue_size` | int | 1 | Size of the image processing queue |
+| `confidence_threshold` | float | 0.5 | Threshold for detection confidence |
+| `processing_threads` | int | 1 | Number of processing threads |
+| `landmark_model_type` | string | "hrnetv2_hand_landmark" | Type of landmark model (options: "hrnetv2_hand_landmark", "rtmpose_hand", "mediapipe_hand_landmark") |
+| `smoothing_enabled` | bool | true | Whether to enable landmark smoothing |
+| `smoothing_factor` | double | 0.7 | Smoothing factor for EMA (0-1, higher = more smoothing) |
+
+#### Subscriptions
+
+| Topic | Type | Description |
+|-------|------|-------------|
+| `/image_raw` | `sensor_msgs/msg/Image` | Input images for pose estimation |
+
+#### Publishers
+
+| Topic | Type | Description |
+|-------|------|-------------|
+| `bounding_box` | `geometry_msgs/msg/PoseArray` | Hand detection results as pose arrays |
+| `hand_landmarks` | `geometry_msgs/msg/PoseArray` | Hand landmark results as pose arrays |
+
 ## Launch Files
 
 ### Camera-based Estimation
@@ -38,22 +70,101 @@ ros2 launch rzv_pose_estimation camera_hand_landmark_estimation.launch.py
 ros2 launch rzv_pose_estimation static_hand_landmark_estimation.launch.py
 ```
 
-## Configuration
+## Launch File Parameters
 
-Each launch file provides configurable parameters:
-- Landmark model selection
-- Processing queue size
-- Confidence threshold
-- Smoothing settings:
-  - Enable/disable smoothing
-  - Smoothing factor
-- Processing thread count
+### camera_hand_landmark_estimation.launch.py
+
+| Node | Parameter | Default | Description |
+|------|-----------|---------|-------------|
+| v4l2_camera | video_device | /dev/video0 | Camera device path |
+| v4l2_camera | output_encoding | yuv422_yuy2 | Image encoding format |
+| v4l2_camera | image_size | [640, 480] | Camera resolution |
+| hand_landmark_estimation | landmark_model_type | hrnetv2_hand_landmark | Landmark model type |
+| hand_landmark_estimation | processing_queue_size | 1 | Queue size for processing |
+| hand_landmark_estimation | confidence_threshold | 0.5 | Confidence threshold |
+| hand_landmark_estimation | smoothing_enabled | true | Enable landmark smoothing |
+| hand_landmark_estimation | smoothing_factor | 0.7 | Smoothing factor |
+
+### static_hand_landmark_estimation.launch.py
+
+| Node | Parameter | Default | Description |
+|------|-----------|---------|-------------|
+| image_publisher | filename | config/test/hand_5.png | Test image path |
+| image_publisher | publish_rate | 1.0 | Image publishing rate in Hz |
+| hand_landmark_estimation | landmark_model_type | hrnetv2_hand_landmark | Landmark model type |
+| hand_landmark_estimation | processing_queue_size | 1 | Queue size for processing |
+| hand_landmark_estimation | confidence_threshold | 0.5 | Confidence threshold |
+| hand_landmark_estimation | smoothing_enabled | true | Enable landmark smoothing |
+| hand_landmark_estimation | smoothing_factor | 0.7 | Smoothing factor |
+
+## Usage Examples
+
+### Running with Custom Parameters
+
+```bash
+# Run with custom model type
+ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args -p landmark_model_type:=mediapipe_hand_landmark
+
+# Run with custom model paths
+ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args -p landmark_model_path:=/path/to/landmark/model -p hand_detect_model_path:=/path/to/detection/model
+
+# Run with modified smoothing
+ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args -p smoothing_enabled:=false -p smoothing_factor:=0.5
+```
+
+### Topic Remapping
+
+```bash
+# Remap input image topic
+ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args --remap /image_raw:=/camera/image_raw
+
+# Remap output landmark topic
+ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args --remap hand_landmarks:=/pose/hand_landmarks
+```
+
+### Launch File Customization
+
+```bash
+# Launch with custom camera device
+ros2 launch rzv_pose_estimation camera_hand_landmark_estimation.launch.py video_device:=/dev/video1
+
+# Launch with custom model type
+ros2 launch rzv_pose_estimation camera_hand_landmark_estimation.launch.py landmark_model_type:=mediapipe_hand_landmark
+
+# Launch with modified smoothing
+ros2 launch rzv_pose_estimation static_hand_landmark_estimation.launch.py smoothing_enabled:=false smoothing_factor:=0.5
+```
+
+## Model Performance Comparison
+
+| Model Type | Accuracy | Speed | Memory Usage | Notes |
+|------------|----------|-------|--------------|-------|
+| hrnetv2_hand_landmark | High | Medium | Medium | Best balance of accuracy and speed |
+| rtmpose_hand | Medium-High | Fast | Low | Good for resource-constrained systems |
+| mediapipe_hand_landmark | Medium | Fast | Low | Provides additional hand orientation data |
+
+## Integration with Other Packages
+
+### Visualization with Foxglove
+
+The package is designed to work with the foxglove_keypoint_publisher for visualization:
+
+```bash
+# First run hand landmark estimation
+ros2 launch rzv_pose_estimation camera_hand_landmark_estimation.launch.py
+
+# Then run the visualization node for bounding boxes
+ros2 run foxglove_keypoint_publisher foxglove_keypoint_publisher_node --ros-args -p config_file:=$(ros2 pkg prefix foxglove_keypoint_publisher)/share/foxglove_keypoint_publisher/config/poses/bounding_box.yaml --remap /keypoint_poses:=/bounding_box
+
+# And another for hand landmarks
+ros2 run foxglove_keypoint_publisher foxglove_keypoint_publisher_node --ros-args -p config_file:=$(ros2 pkg prefix foxglove_keypoint_publisher)/share/foxglove_keypoint_publisher/config/poses/hand_landmarks.yaml --remap /keypoint_poses:=/hand_landmarks
+```
 
 ## Dependencies
 
 - ROS2
 - OpenCV
 - rzv_model package
-- Foxglove keypoint publisher (for visualization)
-- v4l2_camera (for camera input)
 - image_publisher (for static images)
+- v4l2_camera (for camera input)
+- foxglove_keypoint_publisher (for visualization)
