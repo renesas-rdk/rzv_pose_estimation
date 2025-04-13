@@ -59,8 +59,8 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
       "/image_raw", qos, std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), options);
 
   // Create publisher for hand landmarks
-  bbox_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("bounding_box", 10);
-  landmark_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("hand_landmarks", 10);
+  bbox_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("bounding_box", qos);
+  landmark_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("hand_landmarks", qos);
 
   // Log configuration
   RCLCPP_INFO(this->get_logger(), "HandLandmarkEstimation initialized");
@@ -216,7 +216,21 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     // Run hand landmark estimation model
     if (has_valid_detections)
     {
-      auto landmark_input = rzv_model::ModelInput{ image, first_hand_bbox };
+      // Expand bounding box by 20%
+      float scale = 1.2f;
+      int new_width = static_cast<int>(first_hand_bbox.width * scale);
+      int new_height = static_cast<int>(first_hand_bbox.height * scale);
+      int x_offset = (new_width - first_hand_bbox.width) / 2;
+      int y_offset = (new_height - first_hand_bbox.height) / 2;
+      cv::Rect expanded_bbox(
+          std::max(0, first_hand_bbox.x - x_offset),
+          std::max(0, first_hand_bbox.y - y_offset),
+          std::min(new_width, image.cols - first_hand_bbox.x + x_offset),
+          std::min(new_height, image.rows - first_hand_bbox.y + y_offset)
+      );
+
+      auto landmark_input = rzv_model::ModelInput{ image, expanded_bbox };
+
       auto landmark_result = landmark_model_->run<rzv_model::KeyPointResult>(landmark_input);
 
       if (landmark_result && !landmark_result->keypoints.empty())
