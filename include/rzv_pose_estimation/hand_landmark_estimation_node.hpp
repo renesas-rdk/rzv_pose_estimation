@@ -39,6 +39,7 @@ private:
   std::string landmark_model_path_;
   std::string landmark_model_type_;
   float confidence_threshold_;
+  float bbox_expansion_scale_;
 
   // Parameters for EMA smoothing
   bool smoothing_enabled_;

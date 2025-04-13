@@ -31,6 +31,7 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   this->declare_parameter("landmark_model_type", "hrnetv2_hand_landmark");
   this->declare_parameter("smoothing_enabled", true);
   this->declare_parameter("smoothing_factor", 0.7);  // EMA smoothing factor (0-1), higher = more smoothing
+  this->declare_parameter("bbox_expansion_scale", 1.0f);
 
   // Get parameters
   hand_detect_model_path_ = this->get_parameter("hand_detect_model_path").as_string();
@@ -40,6 +41,7 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   confidence_threshold_ = this->get_parameter("confidence_threshold").as_double();
   smoothing_enabled_ = this->get_parameter("smoothing_enabled").as_bool();
   smoothing_factor_ = this->get_parameter("smoothing_factor").as_double();
+  bbox_expansion_scale_ = this->get_parameter("bbox_expansion_scale").as_double();
 
   // Create a mutually exclusive callback group - ensures one callback runs at a time
   callback_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -74,6 +76,7 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   RCLCPP_INFO(this->get_logger(), "Publishing hand landmarks to: %s", landmark_publisher_->get_topic_name());
   RCLCPP_INFO(this->get_logger(), "Smoothing enabled: %s", smoothing_enabled_ ? "true" : "false");
   RCLCPP_INFO(this->get_logger(), "Smoothing factor: %.2f", smoothing_factor_);
+  RCLCPP_INFO(this->get_logger(), "Bounding box expansion scale: %.2f", bbox_expansion_scale_);
 
   // Create the hand detection model
   hand_detect_model_ = std::make_unique<rzv_model::YoloxHandModel>();
@@ -216,18 +219,14 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     // Run hand landmark estimation model
     if (has_valid_detections)
     {
-      // Expand bounding box by 20%
-      float scale = 1.2f;
-      int new_width = static_cast<int>(first_hand_bbox.width * scale);
-      int new_height = static_cast<int>(first_hand_bbox.height * scale);
+      // Expand bounding box using the configured scale factor
+      int new_width = static_cast<int>(first_hand_bbox.width * bbox_expansion_scale_);
+      int new_height = static_cast<int>(first_hand_bbox.height * bbox_expansion_scale_);
       int x_offset = (new_width - first_hand_bbox.width) / 2;
       int y_offset = (new_height - first_hand_bbox.height) / 2;
-      cv::Rect expanded_bbox(
-          std::max(0, first_hand_bbox.x - x_offset),
-          std::max(0, first_hand_bbox.y - y_offset),
-          std::min(new_width, image.cols - first_hand_bbox.x + x_offset),
-          std::min(new_height, image.rows - first_hand_bbox.y + y_offset)
-      );
+      cv::Rect expanded_bbox(std::max(0, first_hand_bbox.x - x_offset), std::max(0, first_hand_bbox.y - y_offset),
+                             std::min(new_width, image.cols - first_hand_bbox.x + x_offset),
+                             std::min(new_height, image.rows - first_hand_bbox.y + y_offset));
 
       auto landmark_input = rzv_model::ModelInput{ image, expanded_bbox };
 
