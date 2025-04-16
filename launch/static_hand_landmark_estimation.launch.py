@@ -18,8 +18,8 @@ def generate_launch_description():
         }],
         remappings=[
             # publish camera info and image raw topics
-            ('/camera_info', '/image_publisher/camera_info'),
-             ('/image_raw', '/image_publisher/image_raw'),
+            ('/camera_info', '/camera_info'),
+             ('/image_raw', '/image_raw'),
        ]
     )
 
@@ -35,7 +35,7 @@ def generate_launch_description():
         }],
         remappings=[
             # subscribe to image raw topic
-            ('/image_raw', '/image_publisher/image_raw'),
+            ('/image_raw', '/image_raw'),
             # publish hand landmark topic
             ('/bounding_box', '/hand_landmark_estimation/bounding_box'),
             ('/hand_landmarks', '/hand_landmark_estimation/hand_landmarks'),
@@ -58,7 +58,7 @@ def generate_launch_description():
             # subscribe to bounding box topic
             ('/keypoint_poses', '/hand_landmark_estimation/bounding_box'),
             # publish visualization topic
-            ('/keypoint_visualization', '/hand_landmark_estimation/bbox_visualization')
+            ('/keypoint_visualization', '/bbox_visualization')
         ],
         output='screen'
     )
@@ -77,7 +77,7 @@ def generate_launch_description():
             # subscribe to bounding box topic
             ('/keypoint_poses', '/hand_landmark_estimation/hand_landmarks'),
             # publish visualization topic
-            ('/keypoint_visualization', '/hand_landmark_estimation/landmarks_visualization')
+            ('/keypoint_visualization', '/landmarks_visualization')
         ],
         output='screen'
     )

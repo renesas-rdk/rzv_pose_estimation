@@ -58,7 +58,7 @@ def generate_launch_description():
             # subscribe to bounding box topic
             ('/keypoint_poses', '/hand_landmark_estimation/bounding_box'),
             # publish visualization topic
-            ('/keypoint_visualization', '/hand_landmark_estimation/bbox_visualization')
+            ('/keypoint_visualization', '/bbox_visualization')
         ],
         output='screen'
     )
@@ -77,7 +77,7 @@ def generate_launch_description():
             # subscribe to bounding box topic
             ('/keypoint_poses', '/hand_landmark_estimation/hand_landmarks'),
             # publish visualization topic
-            ('/keypoint_visualization', '/hand_landmark_estimation/landmarks_visualization')
+            ('/keypoint_visualization', '/landmarks_visualization')
         ],
         output='screen'
     )
