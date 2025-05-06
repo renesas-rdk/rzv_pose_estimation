@@ -31,7 +31,7 @@ def generate_launch_description():
             'landmark_model_type': 'mediapipe_hand_landmark', # 'rtmpose_hand' or 'hrnetv2_hand_landmark' or 'mediapipe_hand_landmark'
             'smoothing_enabled': True, # Enable EMA smoothing
             'smoothing_factor': 0.6, # (0-1), higher = more smoothing
-            'bbox_expansion_scale': 1.2, # W/A since the hand detection model is not perfect
+            'bbox_expansion_scale': 1.5, # W/A since the hand detection model is not perfect
         }],
         remappings=[
             # subscribe to image raw topic
