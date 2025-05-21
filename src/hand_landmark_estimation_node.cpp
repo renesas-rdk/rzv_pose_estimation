@@ -32,6 +32,7 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   this->declare_parameter("smoothing_enabled", true);
   this->declare_parameter("smoothing_factor", 0.7);  // EMA smoothing factor (0-1), higher = more smoothing
   this->declare_parameter("bbox_expansion_scale", 1.0f);
+  this->declare_parameter("bbox_size_threshold", 48);  // Minimum size in pixels for valid detection
 
   // Get parameters
   hand_detect_model_path_ = this->get_parameter("hand_detect_model_path").as_string();
@@ -42,6 +43,7 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   smoothing_enabled_ = this->get_parameter("smoothing_enabled").as_bool();
   smoothing_factor_ = this->get_parameter("smoothing_factor").as_double();
   bbox_expansion_scale_ = this->get_parameter("bbox_expansion_scale").as_double();
+  bbox_size_threshold_ = this->get_parameter("bbox_size_threshold").as_int();
 
   // Create a mutually exclusive callback group - ensures one callback runs at a time
   callback_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
@@ -77,6 +79,7 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   RCLCPP_INFO(this->get_logger(), "Smoothing enabled: %s", smoothing_enabled_ ? "true" : "false");
   RCLCPP_INFO(this->get_logger(), "Smoothing factor: %.2f", smoothing_factor_);
   RCLCPP_INFO(this->get_logger(), "Bounding box expansion scale: %.2f", bbox_expansion_scale_);
+  RCLCPP_INFO(this->get_logger(), "Bounding box minimum size threshold: %d pixels", bbox_size_threshold_);
 
   // Create the hand detection model
   hand_detect_model_ = std::make_unique<rzv_model::YoloxHandModel>();
@@ -195,6 +198,15 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
       {
         if (detection.is_valid)
         {
+          // Check if the bounding box is large enough
+          if (detection.bbox.width < bbox_size_threshold_ || detection.bbox.height < bbox_size_threshold_)
+          {
+            RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
+                                 "Detected box too small: %d x %d (threshold: %d)", detection.bbox.width,
+                                 detection.bbox.height, bbox_size_threshold_);
+            continue;
+          }
+
           has_valid_detections = true;
           RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
                                "Detected %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
