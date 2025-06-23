@@ -1,19 +1,37 @@
-#include <thread>
-#include <mutex>
-#include <condition_variable>
-#include <queue>
-#include <atomic>
-#include <unistd.h>
-#include <vector>
-#include <geometry_msgs/msg/pose.hpp>
-#include <rclcpp/executors/multi_threaded_executor.hpp>
-
+// ********************************************************************************************************************
+// Copyright [2025] Renesas Electronics Corporation and/or its licensors. All Rights Reserved.
+//
+// The contents of this file (the "contents") are proprietary and confidential to Renesas Electronics Corporation
+// and/or its licensors ("Renesas") and subject to statutory and contractual protections.
+//
+// Unless otherwise expressly agreed in writing between Renesas and you: 1) you may not use, copy, modify, distribute,
+// display, or perform the contents; 2) you may not use any name or mark of Renesas for advertising or publicity
+// purposes or in connection with your use of the contents; 3) RENESAS MAKES NO WARRANTY OR REPRESENTATIONS ABOUT THE
+// SUITABILITY OF THE CONTENTS FOR ANY PURPOSE; THE CONTENTS ARE PROVIDED "AS IS" WITHOUT ANY EXPRESS OR IMPLIED
+// WARRANTY, INCLUDING THE IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+// NON-INFRINGEMENT; AND 4) RENESAS SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL, OR CONSEQUENTIAL DAMAGES,
+// INCLUDING DAMAGES RESULTING FROM LOSS OF USE, DATA, OR PROJECTS, WHETHER IN AN ACTION OF CONTRACT OR TORT, ARISING
+// OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE CONTENTS. Third-party contents included in this file may
+// be subject to different terms.
+// ********************************************************************************************************************
 #include "rzv_pose_estimation/hand_landmark_estimation_node.hpp"
-#include "rzv_model/yolox_hand_model.hpp"
+
+#include <unistd.h>
+
+#include <atomic>
+#include <condition_variable>
+#include <geometry_msgs/msg/pose.hpp>
+#include <mutex>
+#include <queue>
+#include <rclcpp/executors/multi_threaded_executor.hpp>
+#include <thread>
+#include <vector>
+
 #include "rzv_model/hrnetv2_hand_landmark_model.hpp"
-#include "rzv_model/rtmpose_hand_model.hpp"
 #include "rzv_model/mediapipe_hand_landmark_model.hpp"
+#include "rzv_model/rtmpose_hand_model.hpp"
 #include "rzv_model/utils.hpp"
+#include "rzv_model/yolox_hand_model.hpp"
 
 namespace rzv_pose_estimation
 {
@@ -30,7 +48,8 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   this->declare_parameter("processing_threads", 1);  // Default to 1 for sequential processing
   this->declare_parameter("landmark_model_type", "hrnetv2_hand_landmark");
   this->declare_parameter("smoothing_enabled", true);
-  this->declare_parameter("smoothing_factor", 0.7);  // EMA smoothing factor (0-1), higher = more smoothing
+  this->declare_parameter(
+    "smoothing_factor", 0.7);  // EMA smoothing factor (0-1), higher = more smoothing
   this->declare_parameter("bbox_expansion_scale", 1.0f);
   this->declare_parameter("bbox_size_threshold", 48);  // Minimum size in pixels for valid detection
 
@@ -60,11 +79,13 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
 
   // Create subscription to image topic
   image_subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
-      "/image_raw", qos, std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), options);
+    "/image_raw", qos,
+    std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), options);
 
   // Create publisher for hand landmarks
   bbox_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("bounding_box", qos);
-  landmark_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("hand_landmarks", qos);
+  landmark_publisher_ =
+    this->create_publisher<geometry_msgs::msg::PoseArray>("hand_landmarks", qos);
 
   // Log configuration
   RCLCPP_INFO(this->get_logger(), "HandLandmarkEstimation initialized");
@@ -73,57 +94,54 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   RCLCPP_INFO(this->get_logger(), "Hand landmark model type: %s", landmark_model_type_.c_str());
   RCLCPP_INFO(this->get_logger(), "Image processing queue size: %d", queue_size);
   RCLCPP_INFO(this->get_logger(), "Confidence threshold: %.2f", confidence_threshold_);
-  RCLCPP_INFO(this->get_logger(), "Subscribing to image topic: %s", image_subscription_->get_topic_name());
-  RCLCPP_INFO(this->get_logger(), "Publishing hand bounding boxes to: %s", bbox_publisher_->get_topic_name());
-  RCLCPP_INFO(this->get_logger(), "Publishing hand landmarks to: %s", landmark_publisher_->get_topic_name());
+  RCLCPP_INFO(
+    this->get_logger(), "Subscribing to image topic: %s", image_subscription_->get_topic_name());
+  RCLCPP_INFO(
+    this->get_logger(), "Publishing hand bounding boxes to: %s", bbox_publisher_->get_topic_name());
+  RCLCPP_INFO(
+    this->get_logger(), "Publishing hand landmarks to: %s", landmark_publisher_->get_topic_name());
   RCLCPP_INFO(this->get_logger(), "Smoothing enabled: %s", smoothing_enabled_ ? "true" : "false");
   RCLCPP_INFO(this->get_logger(), "Smoothing factor: %.2f", smoothing_factor_);
   RCLCPP_INFO(this->get_logger(), "Bounding box expansion scale: %.2f", bbox_expansion_scale_);
-  RCLCPP_INFO(this->get_logger(), "Bounding box minimum size threshold: %d pixels", bbox_size_threshold_);
+  RCLCPP_INFO(
+    this->get_logger(), "Bounding box minimum size threshold: %d pixels", bbox_size_threshold_);
 
   // Create the hand detection model
   hand_detect_model_ = std::make_unique<rzv_model::YoloxHandModel>();
   RCLCPP_INFO(this->get_logger(), "Using YOLOX Hand model");
   hand_detect_model_->set_confidence_threshold(confidence_threshold_);
   hand_detect_model_->set_iou_threshold(0.45f);
-  if (!hand_detect_model_->load(hand_detect_model_path_))
-  {
-    RCLCPP_ERROR(this->get_logger(), "Failed to load YOLOX Hand detection model from %s",
-                 hand_detect_model_path_.c_str());
-  }
-  else
-  {
+  if (!hand_detect_model_->load(hand_detect_model_path_)) {
+    RCLCPP_ERROR(
+      this->get_logger(), "Failed to load YOLOX Hand detection model from %s",
+      hand_detect_model_path_.c_str());
+  } else {
     RCLCPP_INFO(this->get_logger(), "YOLOX Hand detection model loaded successfully");
   }
 
   // Create the landmark model based on type
-  if (landmark_model_type_ == "hrnetv2_hand_landmark")
-  {
+  if (landmark_model_type_ == "hrnetv2_hand_landmark") {
     landmark_model_ = std::make_unique<rzv_model::HRNetV2HandLandmarkModel>();
-  }
-  else if (landmark_model_type_ == "rtmpose_hand")
-  {
+  } else if (landmark_model_type_ == "rtmpose_hand") {
     landmark_model_ = std::make_unique<rzv_model::RTMPoseHandModel>();
-  }
-  else if (landmark_model_type_ == "mediapipe_hand_landmark")
-  {
+  } else if (landmark_model_type_ == "mediapipe_hand_landmark") {
     landmark_model_ = std::make_unique<rzv_model::MediaPipeHandLandmarkModel>();
-  }
-  else
-  {
-    RCLCPP_WARN(this->get_logger(), "Unrecognized landmark model type: %s, using HRNetV2 by default",
-                landmark_model_type_.c_str());
+  } else {
+    RCLCPP_WARN(
+      this->get_logger(), "Unrecognized landmark model type: %s, using HRNetV2 by default",
+      landmark_model_type_.c_str());
     landmark_model_ = std::make_unique<rzv_model::HRNetV2Model>();
   }
-  RCLCPP_INFO(this->get_logger(), "Using %s model for hand landmark estimation", landmark_model_type_.c_str());
+  RCLCPP_INFO(
+    this->get_logger(), "Using %s model for hand landmark estimation",
+    landmark_model_type_.c_str());
 
   // Load the landmark model
-  if (!landmark_model_->load(landmark_model_path_))
-  {
-    RCLCPP_ERROR(this->get_logger(), "Failed to load Hand Landmark model from %s", landmark_model_path_.c_str());
-  }
-  else
-  {
+  if (!landmark_model_->load(landmark_model_path_)) {
+    RCLCPP_ERROR(
+      this->get_logger(), "Failed to load Hand Landmark model from %s",
+      landmark_model_path_.c_str());
+  } else {
     RCLCPP_INFO(this->get_logger(), "Hand Landmark model loaded successfully");
   }
 }
@@ -141,121 +159,117 @@ HandLandmarkEstimation::~HandLandmarkEstimation()
 void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::SharedPtr msg)
 {
   // Quick check - don't process if model not loaded
-  if (!landmark_model_ || !landmark_model_->is_loaded())
-  {
-    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000, "Model not loaded, skipping processing");
+  if (!landmark_model_ || !landmark_model_->is_loaded()) {
+    RCLCPP_WARN_THROTTLE(
+      this->get_logger(), *this->get_clock(), 5000, "Model not loaded, skipping processing");
     return;
   }
 
   // Log that we received an image (throttled)
-  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "Received image: %dx%d, encoding: %s", msg->width,
-                       msg->height, msg->encoding.c_str());
+  RCLCPP_INFO_THROTTLE(
+    this->get_logger(), *this->get_clock(), 1000, "Received image: %dx%d, encoding: %s", msg->width,
+    msg->height, msg->encoding.c_str());
 
   RCLCPP_DEBUG(this->get_logger(), "Processing image in executor thread");
 
   // Convert the image to YUV422 (YUY2) format which is what our model expects
   cv::Mat image;
 
-  try
-  {
-    if (msg->encoding == "bgr8")
-    {
+  try {
+    if (msg->encoding == "bgr8") {
       // Convert BGR to YUV422 (yuv422_yuy2)
-      cv::Mat bgr_image(msg->height, msg->width, CV_8UC3, const_cast<unsigned char*>(msg->data.data()));
+      cv::Mat bgr_image(
+        msg->height, msg->width, CV_8UC3, const_cast<unsigned char *>(msg->data.data()));
       image = rzv_model::Utils::bgr_to_yuv422(bgr_image, rzv_model::YUV422Format::YUYV);
-    }
-    else if (msg->encoding == "rgba8")
-    {
+    } else if (msg->encoding == "rgba8") {
       // Convert RGBA to YUV422 (yuv422_yuy2)
-      cv::Mat rgba_image(msg->height, msg->width, CV_8UC4, const_cast<unsigned char*>(msg->data.data()));
+      cv::Mat rgba_image(
+        msg->height, msg->width, CV_8UC4, const_cast<unsigned char *>(msg->data.data()));
       image = rzv_model::Utils::rgba_to_yuv422(rgba_image, rzv_model::YUV422Format::YUYV);
-    }
-    else if (msg->encoding == "yuv422" || msg->encoding == "yuv422_yuy2")
-    {
+    } else if (msg->encoding == "yuv422" || msg->encoding == "yuv422_yuy2") {
       // Already in YUV422_YUY2 format, just create a view (zero-copy)
-      image = cv::Mat(msg->height, msg->width, CV_8UC2, const_cast<unsigned char*>(msg->data.data()));
-    }
-    else
-    {
+      image =
+        cv::Mat(msg->height, msg->width, CV_8UC2, const_cast<unsigned char *>(msg->data.data()));
+    } else {
       RCLCPP_ERROR(this->get_logger(), "Unsupported image encoding: %s", msg->encoding.c_str());
       return;
     }
 
     // Run hand detection model
     bool has_valid_detections = false;
-    auto hand_input = rzv_model::ModelInput{ image, cv::Rect(0, 0, image.cols, image.rows) };
+    auto hand_input = rzv_model::ModelInput{image, cv::Rect(0, 0, image.cols, image.rows)};
     auto hand_result = hand_detect_model_->run<rzv_model::YOLOXDetectionResult>(hand_input);
     cv::Rect first_hand_bbox;
 
-    if (hand_result)
-    {
+    if (hand_result) {
       // Create pose array for all valid detections
       auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
       pose_array->header.stamp = this->now();
       pose_array->header.frame_id = "camera_frame";
 
-      for (const auto& detection : hand_result->detections)
-      {
-        if (detection.is_valid)
-        {
+      for (const auto & detection : hand_result->detections) {
+        if (detection.is_valid) {
           // Check if the bounding box is large enough
-          if (detection.bbox.width < bbox_size_threshold_ || detection.bbox.height < bbox_size_threshold_)
-          {
-            RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
-                                 "Detected box too small: %d x %d (threshold: %d)", detection.bbox.width,
-                                 detection.bbox.height, bbox_size_threshold_);
+          if (
+            detection.bbox.width < bbox_size_threshold_ ||
+            detection.bbox.height < bbox_size_threshold_) {
+            RCLCPP_INFO_THROTTLE(
+              this->get_logger(), *this->get_clock(), 1000,
+              "Detected box too small: %d x %d (threshold: %d)", detection.bbox.width,
+              detection.bbox.height, bbox_size_threshold_);
             continue;
           }
 
           has_valid_detections = true;
-          RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
-                               "Detected %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
-                               detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height,
-                               detection.confidence);
+          RCLCPP_INFO_THROTTLE(
+            this->get_logger(), *this->get_clock(), 1000,
+            "Detected %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
+            detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height,
+            detection.confidence);
 
           // Add bounding box to the pose array with class label and confidence
-          rzv_model::Utils::encode_bounding_box_to_poses(*pose_array, detection.bbox, detection.class_name,
-                                                         detection.class_id, detection.confidence);
+          rzv_model::Utils::encode_bounding_box_to_poses(
+            *pose_array, detection.bbox, detection.class_name, detection.class_id,
+            detection.confidence);
           first_hand_bbox = detection.bbox;
           break;  // Only take the first valid detection
         }
       }
 
       // Publish only if we have valid detections
-      if (has_valid_detections)
-      {
+      if (has_valid_detections) {
         bbox_publisher_->publish(std::move(pose_array));
       }
     }
 
     // Run hand landmark estimation model
-    if (has_valid_detections)
-    {
+    if (has_valid_detections) {
       // Expand bounding box using the configured scale factor
       int new_width = static_cast<int>(first_hand_bbox.width * bbox_expansion_scale_);
       int new_height = static_cast<int>(first_hand_bbox.height * bbox_expansion_scale_);
       int x_offset = (new_width - first_hand_bbox.width) / 2;
       int y_offset = (new_height - first_hand_bbox.height) / 2;
-      cv::Rect expanded_bbox(std::max(0, first_hand_bbox.x - x_offset), std::max(0, first_hand_bbox.y - y_offset),
-                             std::min(new_width, image.cols - first_hand_bbox.x + x_offset),
-                             std::min(new_height, image.rows - first_hand_bbox.y + y_offset));
+      cv::Rect expanded_bbox(
+        std::max(0, first_hand_bbox.x - x_offset), std::max(0, first_hand_bbox.y - y_offset),
+        std::min(new_width, image.cols - first_hand_bbox.x + x_offset),
+        std::min(new_height, image.rows - first_hand_bbox.y + y_offset));
 
-      auto landmark_input = rzv_model::ModelInput{ image, expanded_bbox };
+      auto landmark_input = rzv_model::ModelInput{image, expanded_bbox};
 
       auto landmark_result = landmark_model_->run<rzv_model::KeyPointResult>(landmark_input);
 
-      if (landmark_result && !landmark_result->keypoints.empty())
-      {
+      if (landmark_result && !landmark_result->keypoints.empty()) {
         // Apply EMA (exponential moving average) smoothing if enabled
-        if (smoothing_enabled_ && !prev_landmarks_.empty() &&
-            prev_landmarks_.size() == landmark_result->keypoints.size())
-        {
-          for (size_t i = 0; i < landmark_result->keypoints.size(); i++)
-          {
+        if (
+          smoothing_enabled_ && !prev_landmarks_.empty() &&
+          prev_landmarks_.size() == landmark_result->keypoints.size()) {
+          for (size_t i = 0; i < landmark_result->keypoints.size(); i++) {
             landmark_result->keypoints[i].x =
-                smoothing_factor_ * prev_landmarks_[i].x + (1.0 - smoothing_factor_) * landmark_result->keypoints[i].x;
+              smoothing_factor_ * prev_landmarks_[i].x +
+              (1.0 - smoothing_factor_) * landmark_result->keypoints[i].x;
             landmark_result->keypoints[i].y =
-                smoothing_factor_ * prev_landmarks_[i].y + (1.0 - smoothing_factor_) * landmark_result->keypoints[i].y;
+              smoothing_factor_ * prev_landmarks_[i].y +
+              (1.0 - smoothing_factor_) * landmark_result->keypoints[i].y;
           }
         }
         // Save current landmarks for next frame
@@ -267,8 +281,7 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
         pose_array->header.frame_id = "camera_frame";
 
         // Add each landmark as a pose
-        for (const auto& landmark : landmark_result->keypoints)
-        {
+        for (const auto & landmark : landmark_result->keypoints) {
           geometry_msgs::msg::Pose pose;
           pose.position.x = landmark.x;
           pose.position.y = landmark.y;
@@ -284,24 +297,19 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
         // Publish the landmarks
         landmark_publisher_->publish(std::move(pose_array));
 
-        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 1000, "Published %zu hand landmarks",
-                             landmark_result->keypoints.size());
-      }
-      else
-      {
+        RCLCPP_INFO_THROTTLE(
+          this->get_logger(), *this->get_clock(), 1000, "Published %zu hand landmarks",
+          landmark_result->keypoints.size());
+      } else {
         // Clear previous landmarks if no detection in current frame
         prev_landmarks_.clear();
         RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
       }
-    }
-    else
-    {
+    } else {
       // Clear previous landmarks if no detection in current frame
       prev_landmarks_.clear();
     }
-  }
-  catch (const std::exception& e)
-  {
+  } catch (const std::exception & e) {
     RCLCPP_ERROR(this->get_logger(), "Error processing image: %s", e.what());
   }
 
@@ -310,7 +318,7 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
 
 }  // namespace rzv_pose_estimation
 
-int main(int argc, char* argv[])
+int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
 
