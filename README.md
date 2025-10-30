@@ -103,23 +103,23 @@ ros2 launch rzv_pose_estimation static_hand_landmark_estimation.launch.py
 
 ```bash
 # Run with custom model type
-ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args -p landmark_model_type:=mediapipe_hand_landmark
+ros2 run rzv_pose_estimation hand_landmark_estimation --ros-args -p landmark_model_type:=mediapipe_hand_landmark
 
 # Run with custom model paths
-ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args -p landmark_model_path:=/path/to/landmark/model -p hand_detect_model_path:=/path/to/detection/model
+ros2 run rzv_pose_estimation hand_landmark_estimation --ros-args -p landmark_model_path:=/path/to/landmark/model -p hand_detect_model_path:=/path/to/detection/model
 
 # Run with modified smoothing
-ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args -p smoothing_enabled:=false -p smoothing_factor:=0.5
+ros2 run rzv_pose_estimation hand_landmark_estimation --ros-args -p smoothing_enabled:=false -p smoothing_factor:=0.5
 ```
 
 ### Topic Remapping
 
 ```bash
 # Remap input image topic
-ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args --remap /image_raw:=/camera/image_raw
+ros2 run rzv_pose_estimation hand_landmark_estimation --ros-args --remap /image_raw:=/camera/image_raw
 
 # Remap output landmark topic
-ros2 run rzv_pose_estimation hand_landmark_estimation_node --ros-args --remap hand_landmarks:=/pose/hand_landmarks
+ros2 run rzv_pose_estimation hand_landmark_estimation --ros-args --remap hand_landmarks:=/pose/hand_landmarks
 ```
 
 ### Launch File Customization
