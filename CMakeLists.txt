@@ -11,6 +11,11 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(rzv_model REQUIRED)
+find_package(rzv_mediapipe REQUIRED)
+find_package(rzv_hrnetv2 REQUIRED)
+find_package(rzv_rtmpose REQUIRED)
+find_package(rzv_yolox REQUIRED)
+find_package(rzv_model_utils_ros2 REQUIRED)
 
 # create target
 set(TARGET_HAND_LMK hand_landmark_estimation)
@@ -33,6 +38,11 @@ ament_target_dependencies(${TARGET_HAND_LMK}
   sensor_msgs
   geometry_msgs
   rzv_model
+  rzv_mediapipe
+  rzv_hrnetv2
+  rzv_rtmpose
+  rzv_yolox
+  rzv_model_utils_ros2
 )
 
 install(
