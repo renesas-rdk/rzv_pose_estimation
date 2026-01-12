@@ -16,6 +16,7 @@
 // ********************************************************************************************************************
 #pragma once
 
+#include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <geometry_msgs/msg/pose_array.hpp>
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
@@ -23,7 +24,7 @@
 #include <string>
 #include <vector>
 
-#include "rzv_model/yolox_hand_model.hpp"
+#include "rzv_yolox/yolox_model.hpp"
 
 namespace rzv_pose_estimation
 {
@@ -43,15 +44,21 @@ private:
   // Publishers
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr bbox_publisher_;
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr landmark_publisher_;
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticStatus>::SharedPtr diagnostic_timing_publisher_;
 
   // Model(s)
-  std::unique_ptr<rzv_model::YoloxHandModel> hand_detect_model_;
+  std::unique_ptr<rzv_model::YoloxModel> hand_detect_model_;
   std::unique_ptr<rzv_model::BaseModel> landmark_model_;
 
   // Callback group
   rclcpp::CallbackGroup::SharedPtr callback_group_;
 
+  // Hand detection parameters
   std::string hand_detect_model_path_;
+  std::string hand_model_type_;
+  std::vector<std::string> hand_class_names_;
+
+  // Landmark detection parameters
   std::string landmark_model_path_;
   std::string landmark_model_type_;
   float confidence_threshold_;

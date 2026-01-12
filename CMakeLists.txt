@@ -30,6 +30,7 @@ target_include_directories(${TARGET_HAND_LMK} PUBLIC
 )
 target_include_directories(${TARGET_HAND_LMK} PUBLIC
   $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
+  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/spdlog/include>
 )
 
 # ROS2 dependencies

@@ -164,7 +164,7 @@ ros2 run foxglove_keypoint_publisher foxglove_keypoint_publisher_node --ros-args
 
 - ROS2
 - OpenCV
-- rzv_model package
+- rzv_model and rzv_<AI-model-related> packages
 - image_publisher (for static images)
 - v4l2_camera (for camera input)
 - foxglove_keypoint_publisher (for visualization)
