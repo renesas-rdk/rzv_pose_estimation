@@ -1,0 +1,16 @@
+models:
+  # YOLOx models
+  yolox_hand:
+    path: "models/yolox_hand"   # gold_yolox_hand , yolox_hand
+    names:    # Classes
+      0: hand
+
+  # Hand landmark models
+  hrnetv2_hand_landmark:
+    path: "models/hrnetv2_hand_landmark"
+
+  mediapipe_hand_landmark:
+    path: "models/mediapipe_hand_landmark"
+
+  rtmpose_hand:
+    path: "models/rtmpose_hand"
