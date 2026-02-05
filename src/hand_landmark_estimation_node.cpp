@@ -27,11 +27,11 @@
 #include <thread>
 #include <vector>
 
-#include "rzv_model/hrnetv2_hand_landmark_model.hpp"
-#include "rzv_model/mediapipe_hand_landmark_model.hpp"
-#include "rzv_model/rtmpose_hand_model.hpp"
+#include "rzv_hrnetv2/hrnetv2_model.hpp"
+#include "rzv_mediapipe/mediapipe_hand_landmark_model.hpp"
 #include "rzv_model/utils.hpp"
-#include "rzv_model/yolox_hand_model.hpp"
+#include "rzv_model_utils_ros2/model_utils.hpp"
+#include "rzv_rtmpose/rtmpose_model.hpp"
 
 namespace rzv_pose_estimation
 {
@@ -41,37 +41,58 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   RCLCPP_INFO(this->get_logger(), "Node hand landmark estimation started!");
 
   // Declare parameters with default values
-  this->declare_parameter("landmark_model_path", "");
   this->declare_parameter("hand_detect_model_path", "");
-  this->declare_parameter("processing_queue_size", 1);
-  this->declare_parameter("confidence_threshold", 0.5f);
-  this->declare_parameter("processing_threads", 1);  // Default to 1 for sequential processing
+  this->declare_parameter("hand_model_type", "yolox_hand");
+  this->declare_parameter("hand_class_names", std::vector<std::string>{"hand"});
+  this->declare_parameter("landmark_model_path", "");
   this->declare_parameter("landmark_model_type", "hrnetv2_hand_landmark");
+  this->declare_parameter("confidence_threshold", 0.5f);
+  this->declare_parameter("processing_queue_size", 1);
   this->declare_parameter("smoothing_enabled", true);
   this->declare_parameter(
     "smoothing_factor", 0.7);  // EMA smoothing factor (0-1), higher = more smoothing
   this->declare_parameter("bbox_expansion_scale", 1.0f);
   this->declare_parameter("bbox_size_threshold", 48);  // Minimum size in pixels for valid detection
+  this->declare_parameter("processing_threads", 1);    // Default to 1 for sequential processing
 
   // Get parameters
-  hand_detect_model_path_ = this->get_parameter("hand_detect_model_path").as_string();
-  landmark_model_path_ = this->get_parameter("landmark_model_path").as_string();
+  auto hand_detect_model_path_param = this->get_parameter("hand_detect_model_path").as_string();
+  hand_model_type_ = this->get_parameter("hand_model_type").as_string();
+  auto hand_class_names_param = this->get_parameter("hand_class_names").as_string_array();
+  auto landmark_model_path_param = this->get_parameter("landmark_model_path").as_string();
   landmark_model_type_ = this->get_parameter("landmark_model_type").as_string();
-  int queue_size = this->get_parameter("processing_queue_size").as_int();
   confidence_threshold_ = this->get_parameter("confidence_threshold").as_double();
+  int queue_size = this->get_parameter("processing_queue_size").as_int();
   smoothing_enabled_ = this->get_parameter("smoothing_enabled").as_bool();
   smoothing_factor_ = this->get_parameter("smoothing_factor").as_double();
   bbox_expansion_scale_ = this->get_parameter("bbox_expansion_scale").as_double();
   bbox_size_threshold_ = this->get_parameter("bbox_size_threshold").as_int();
 
+  // Load model config from YAML config
+  // Fallback logic: User → YAML → default value
+
+  auto hand_model = rzv_model::UtilsROS::load_model_info(
+    "rzv_pose_estimation", hand_model_type_, hand_detect_model_path_param,
+    hand_class_names_param);  // Hand model
+  hand_detect_model_path_ = hand_model.model_path;
+  hand_class_names_ = hand_model.class_names;
+
+  auto lm_model = rzv_model::UtilsROS::load_model_info(
+    "rzv_pose_estimation", landmark_model_type_, landmark_model_path_param);  // landmark model
+  landmark_model_path_ = lm_model.model_path;
+
   // Create a mutually exclusive callback group - ensures one callback runs at a time
   callback_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
 
   // Configure QoS with queue depth and frame dropping policy
-  auto qos = rclcpp::QoS(queue_size);
-  qos.keep_last(queue_size);  // Only keep latest frames
-  qos.reliable();             // Or use best_effort() for more aggressive dropping
-  qos.durability_volatile();  // Don't persist old messages
+  auto qos_reliable_stream = rclcpp::QoS(queue_size);
+  qos_reliable_stream.keep_last(queue_size);  // Only keep latest frames
+  qos_reliable_stream.reliable();             // Or use best_effort() for more aggressive dropping
+  qos_reliable_stream.durability_volatile();  // Don't persist old messages
+
+  auto qos_sensor_data = rclcpp::QoS(rclcpp::KeepLast(1));
+  qos_sensor_data.best_effort();          // Only keep latest message
+  qos_sensor_data.durability_volatile();  // Or use best_effort() for more aggressive dropping
 
   // Set subscription options with callback group
   rclcpp::SubscriptionOptions options;
@@ -79,13 +100,16 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
 
   // Create subscription to image topic
   image_subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
-    "/image_raw", qos,
+    "/image_raw", qos_reliable_stream,
     std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), options);
 
   // Create publisher for hand landmarks
-  bbox_publisher_ = this->create_publisher<geometry_msgs::msg::PoseArray>("bounding_box", qos);
+  bbox_publisher_ =
+    this->create_publisher<geometry_msgs::msg::PoseArray>("bounding_box", qos_reliable_stream);
   landmark_publisher_ =
-    this->create_publisher<geometry_msgs::msg::PoseArray>("hand_landmarks", qos);
+    this->create_publisher<geometry_msgs::msg::PoseArray>("hand_landmarks", qos_reliable_stream);
+  diagnostic_timing_publisher_ = this->create_publisher<diagnostic_msgs::msg::DiagnosticStatus>(
+    "inference_timing", qos_sensor_data);
 
   // Log configuration
   RCLCPP_INFO(this->get_logger(), "HandLandmarkEstimation initialized");
@@ -107,10 +131,17 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
     this->get_logger(), "Bounding box minimum size threshold: %d pixels", bbox_size_threshold_);
 
   // Create the hand detection model
-  hand_detect_model_ = std::make_unique<rzv_model::YoloxHandModel>();
-  RCLCPP_INFO(this->get_logger(), "Using YOLOX Hand model");
+  hand_detect_model_ = std::make_unique<rzv_model::YoloxModel>();
+  RCLCPP_INFO(this->get_logger(), "Using YoloxModel Detection model");
+
+  // Set model parameters
+  if (!hand_class_names_.empty()) {
+    hand_detect_model_->set_class_names(hand_class_names_);
+  }
   hand_detect_model_->set_confidence_threshold(confidence_threshold_);
   hand_detect_model_->set_iou_threshold(0.45f);
+
+  // Load the model
   if (!hand_detect_model_->load(hand_detect_model_path_)) {
     RCLCPP_ERROR(
       this->get_logger(), "Failed to load YOLOX Hand detection model from %s",
@@ -121,9 +152,9 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
 
   // Create the landmark model based on type
   if (landmark_model_type_ == "hrnetv2_hand_landmark") {
-    landmark_model_ = std::make_unique<rzv_model::HRNetV2HandLandmarkModel>();
+    landmark_model_ = std::make_unique<rzv_model::HRNetV2Model>();
   } else if (landmark_model_type_ == "rtmpose_hand") {
-    landmark_model_ = std::make_unique<rzv_model::RTMPoseHandModel>();
+    landmark_model_ = std::make_unique<rzv_model::RTMPoseModel>();
   } else if (landmark_model_type_ == "mediapipe_hand_landmark") {
     landmark_model_ = std::make_unique<rzv_model::MediaPipeHandLandmarkModel>();
   } else {
@@ -154,6 +185,7 @@ HandLandmarkEstimation::~HandLandmarkEstimation()
   landmark_publisher_.reset();
   hand_detect_model_.reset();
   landmark_model_.reset();
+  diagnostic_timing_publisher_.reset();
 }
 
 void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::SharedPtr msg)
@@ -220,15 +252,17 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
             continue;
           }
 
-          has_valid_detections = true;
+          // Log detection info
           RCLCPP_INFO_THROTTLE(
             this->get_logger(), *this->get_clock(), 1000,
             "Detected %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
             detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height,
             detection.confidence);
 
+          has_valid_detections = true;
+
           // Add bounding box to the pose array with class label and confidence
-          rzv_model::Utils::encode_bounding_box_to_poses(
+          rzv_model::UtilsROS::encode_bounding_box_to_poses(
             *pose_array, detection.bbox, detection.class_name, detection.class_id,
             detection.confidence);
           first_hand_bbox = detection.bbox;
@@ -239,6 +273,12 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
       // Publish only if we have valid detections
       if (has_valid_detections) {
         bbox_publisher_->publish(std::move(pose_array));
+
+        // Publish diagnostic timing information
+        auto diagnostic_msg = rzv_model::UtilsROS::encode_inference_timing_diagnostic(
+          "YOLOX Object Detection Inference Timing", hand_result->preprocess_ms,
+          hand_result->inference_ms, hand_result->postprocess_ms);
+        diagnostic_timing_publisher_->publish(std::move(diagnostic_msg));
       }
     }
 
