@@ -36,7 +36,8 @@
 namespace rzv_pose_estimation
 {
 
-HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimation")
+HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & options)
+: Node("hand_landmark_estimation", options)
 {
   RCLCPP_INFO(this->get_logger(), "Node hand landmark estimation started!");
 
@@ -95,13 +96,13 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   qos_sensor_data.durability_volatile();  // Or use best_effort() for more aggressive dropping
 
   // Set subscription options with callback group
-  rclcpp::SubscriptionOptions options;
-  options.callback_group = callback_group_;
+  rclcpp::SubscriptionOptions sub_options;
+  sub_options.callback_group = callback_group_;
 
   // Create subscription to image topic
   image_subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
     "/image_raw", qos_reliable_stream,
-    std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), options);
+    std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), sub_options);
 
   // Create publisher for hand landmarks
   bbox_publisher_ =
@@ -358,6 +359,10 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
 
 }  // namespace rzv_pose_estimation
 
+#include <rclcpp_components/register_node_macro.hpp>
+RCLCPP_COMPONENTS_REGISTER_NODE(rzv_pose_estimation::HandLandmarkEstimation)
+
+#ifndef RZV_COMPOSABLE_BUILD
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
@@ -377,3 +382,4 @@ int main(int argc, char * argv[])
   rclcpp::shutdown();
   return 0;
 }
+#endif  // RZV_COMPOSABLE_BUILD

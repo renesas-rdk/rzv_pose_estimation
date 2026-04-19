@@ -16,6 +16,8 @@ find_package(rzv_hrnetv2 REQUIRED)
 find_package(rzv_rtmpose REQUIRED)
 find_package(rzv_yolox REQUIRED)
 find_package(rzv_model_utils_ros2 REQUIRED)
+find_package(rclcpp_components REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 
 # create target
 set(TARGET_HAND_LMK hand_landmark_estimation)
@@ -36,8 +38,10 @@ target_include_directories(${TARGET_HAND_LMK} PUBLIC
 # ROS2 dependencies
 ament_target_dependencies(${TARGET_HAND_LMK}
   rclcpp
+  rclcpp_components
   sensor_msgs
   geometry_msgs
+  diagnostic_msgs
   rzv_model
   rzv_mediapipe
   rzv_hrnetv2
@@ -46,8 +50,46 @@ ament_target_dependencies(${TARGET_HAND_LMK}
   rzv_model_utils_ros2
 )
 
+# Component library (shared library for composable nodes)
+set(TARGET_HAND_LMK_COMPONENT hand_landmark_estimation_component)
+add_library(${TARGET_HAND_LMK_COMPONENT} SHARED
+  src/hand_landmark_estimation_node.cpp
+)
+target_compile_definitions(${TARGET_HAND_LMK_COMPONENT} PRIVATE RZV_COMPOSABLE_BUILD)
+target_include_directories(${TARGET_HAND_LMK_COMPONENT} PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+target_include_directories(${TARGET_HAND_LMK_COMPONENT} PUBLIC
+  $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
+  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/spdlog/include>
+)
+ament_target_dependencies(${TARGET_HAND_LMK_COMPONENT}
+  rclcpp
+  rclcpp_components
+  sensor_msgs
+  geometry_msgs
+  diagnostic_msgs
+  rzv_model
+  rzv_mediapipe
+  rzv_hrnetv2
+  rzv_rtmpose
+  rzv_yolox
+  rzv_model_utils_ros2
+)
+rclcpp_components_register_nodes(${TARGET_HAND_LMK_COMPONENT}
+  "rzv_pose_estimation::HandLandmarkEstimation"
+)
+
 install(
   TARGETS ${TARGET_HAND_LMK} EXPORT ${TARGET_HAND_LMK}
+  LIBRARY DESTINATION lib
+  ARCHIVE DESTINATION lib
+  RUNTIME DESTINATION lib/${PROJECT_NAME}
+)
+
+install(
+  TARGETS ${TARGET_HAND_LMK_COMPONENT} EXPORT ${TARGET_HAND_LMK_COMPONENT}
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}

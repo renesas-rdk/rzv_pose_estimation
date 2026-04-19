@@ -32,7 +32,7 @@ namespace rzv_pose_estimation
 class HandLandmarkEstimation : public rclcpp::Node
 {
 public:
-  explicit HandLandmarkEstimation();
+  explicit HandLandmarkEstimation(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
   ~HandLandmarkEstimation();
 
 private:
