@@ -274,12 +274,6 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
       // Publish only if we have valid detections
       if (has_valid_detections) {
         bbox_publisher_->publish(std::move(pose_array));
-
-        // Publish diagnostic timing information
-        auto diagnostic_msg = rzv_model::UtilsROS::encode_inference_timing_diagnostic(
-          "YOLOX Object Detection Inference Timing", hand_result->preprocess_ms,
-          hand_result->inference_ms, hand_result->postprocess_ms);
-        diagnostic_timing_publisher_->publish(std::move(diagnostic_msg));
       }
     }
 
@@ -346,6 +340,37 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
         prev_landmarks_.clear();
         RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
       }
+
+      // Publish combined diagnostic timing for both models
+      auto diagnostic_msg = std::make_unique<diagnostic_msgs::msg::DiagnosticStatus>();
+      diagnostic_msg->name = "Pose Estimation Inference Timing";
+      diagnostic_msg->level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+      diagnostic_msg->message = "Inference timing information";
+
+      diagnostic_msgs::msg::KeyValue kv;
+      kv.key = "Detection Pre (ms)";
+      kv.value = std::to_string(hand_result->preprocess_ms);
+      diagnostic_msg->values.push_back(kv);
+      kv.key = "Detection Infer (ms)";
+      kv.value = std::to_string(hand_result->inference_ms);
+      diagnostic_msg->values.push_back(kv);
+      kv.key = "Detection Post (ms)";
+      kv.value = std::to_string(hand_result->postprocess_ms);
+      diagnostic_msg->values.push_back(kv);
+
+      if (landmark_result) {
+        kv.key = "Landmark Pre (ms)";
+        kv.value = std::to_string(landmark_result->preprocess_ms);
+        diagnostic_msg->values.push_back(kv);
+        kv.key = "Landmark Infer (ms)";
+        kv.value = std::to_string(landmark_result->inference_ms);
+        diagnostic_msg->values.push_back(kv);
+        kv.key = "Landmark Post (ms)";
+        kv.value = std::to_string(landmark_result->postprocess_ms);
+        diagnostic_msg->values.push_back(kv);
+      }
+
+      diagnostic_timing_publisher_->publish(std::move(diagnostic_msg));
     } else {
       // Clear previous landmarks if no detection in current frame
       prev_landmarks_.clear();
