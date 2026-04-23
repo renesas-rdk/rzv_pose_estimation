@@ -36,7 +36,8 @@
 namespace rzv_pose_estimation
 {
 
-HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimation")
+HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & options)
+: Node("hand_landmark_estimation", options)
 {
   RCLCPP_INFO(this->get_logger(), "Node hand landmark estimation started!");
 
@@ -95,13 +96,13 @@ HandLandmarkEstimation::HandLandmarkEstimation() : Node("hand_landmark_estimatio
   qos_sensor_data.durability_volatile();  // Or use best_effort() for more aggressive dropping
 
   // Set subscription options with callback group
-  rclcpp::SubscriptionOptions options;
-  options.callback_group = callback_group_;
+  rclcpp::SubscriptionOptions sub_options;
+  sub_options.callback_group = callback_group_;
 
   // Create subscription to image topic
   image_subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
     "/image_raw", qos_reliable_stream,
-    std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), options);
+    std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), sub_options);
 
   // Create publisher for hand landmarks
   bbox_publisher_ =
@@ -273,12 +274,6 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
       // Publish only if we have valid detections
       if (has_valid_detections) {
         bbox_publisher_->publish(std::move(pose_array));
-
-        // Publish diagnostic timing information
-        auto diagnostic_msg = rzv_model::UtilsROS::encode_inference_timing_diagnostic(
-          "YOLOX Object Detection Inference Timing", hand_result->preprocess_ms,
-          hand_result->inference_ms, hand_result->postprocess_ms);
-        diagnostic_timing_publisher_->publish(std::move(diagnostic_msg));
       }
     }
 
@@ -345,6 +340,37 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
         prev_landmarks_.clear();
         RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
       }
+
+      // Publish combined diagnostic timing for both models
+      auto diagnostic_msg = std::make_unique<diagnostic_msgs::msg::DiagnosticStatus>();
+      diagnostic_msg->name = "Pose Estimation Inference Timing";
+      diagnostic_msg->level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+      diagnostic_msg->message = "Inference timing information";
+
+      diagnostic_msgs::msg::KeyValue kv;
+      kv.key = "Detection Pre (ms)";
+      kv.value = std::to_string(hand_result->preprocess_ms);
+      diagnostic_msg->values.push_back(kv);
+      kv.key = "Detection Infer (ms)";
+      kv.value = std::to_string(hand_result->inference_ms);
+      diagnostic_msg->values.push_back(kv);
+      kv.key = "Detection Post (ms)";
+      kv.value = std::to_string(hand_result->postprocess_ms);
+      diagnostic_msg->values.push_back(kv);
+
+      if (landmark_result) {
+        kv.key = "Landmark Pre (ms)";
+        kv.value = std::to_string(landmark_result->preprocess_ms);
+        diagnostic_msg->values.push_back(kv);
+        kv.key = "Landmark Infer (ms)";
+        kv.value = std::to_string(landmark_result->inference_ms);
+        diagnostic_msg->values.push_back(kv);
+        kv.key = "Landmark Post (ms)";
+        kv.value = std::to_string(landmark_result->postprocess_ms);
+        diagnostic_msg->values.push_back(kv);
+      }
+
+      diagnostic_timing_publisher_->publish(std::move(diagnostic_msg));
     } else {
       // Clear previous landmarks if no detection in current frame
       prev_landmarks_.clear();
@@ -358,6 +384,10 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
 
 }  // namespace rzv_pose_estimation
 
+#include <rclcpp_components/register_node_macro.hpp>
+RCLCPP_COMPONENTS_REGISTER_NODE(rzv_pose_estimation::HandLandmarkEstimation)
+
+#ifndef RZV_COMPOSABLE_BUILD
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
@@ -377,3 +407,4 @@ int main(int argc, char * argv[])
   rclcpp::shutdown();
   return 0;
 }
+#endif  // RZV_COMPOSABLE_BUILD
