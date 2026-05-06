@@ -55,6 +55,7 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   this->declare_parameter("bbox_expansion_scale", 1.0f);
   this->declare_parameter("bbox_size_threshold", 48);  // Minimum size in pixels for valid detection
   this->declare_parameter("processing_threads", 1);    // Default to 1 for sequential processing
+  this->declare_parameter("image_qos_reliability", "reliable");
 
   // Get parameters
   auto hand_detect_model_path_param = this->get_parameter("hand_detect_model_path").as_string();
@@ -68,6 +69,7 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   smoothing_factor_ = this->get_parameter("smoothing_factor").as_double();
   bbox_expansion_scale_ = this->get_parameter("bbox_expansion_scale").as_double();
   bbox_size_threshold_ = this->get_parameter("bbox_size_threshold").as_int();
+  const auto image_qos_reliability = this->get_parameter("image_qos_reliability").as_string();
 
   // Load model config from YAML config
   // Fallback logic: User → YAML → default value
@@ -91,6 +93,20 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   qos_reliable_stream.reliable();             // Or use best_effort() for more aggressive dropping
   qos_reliable_stream.durability_volatile();  // Don't persist old messages
 
+  auto image_qos = rclcpp::QoS(queue_size);
+  image_qos.keep_last(queue_size);
+  if (image_qos_reliability == "best_effort") {
+    image_qos.best_effort();
+  } else if (image_qos_reliability == "reliable") {
+    image_qos.reliable();
+  } else {
+    RCLCPP_WARN(
+      this->get_logger(), "Unsupported image_qos_reliability '%s'; using reliable.",
+      image_qos_reliability.c_str());
+    image_qos.reliable();
+  }
+  image_qos.durability_volatile();
+
   auto qos_sensor_data = rclcpp::QoS(rclcpp::KeepLast(1));
   qos_sensor_data.best_effort();          // Only keep latest message
   qos_sensor_data.durability_volatile();  // Or use best_effort() for more aggressive dropping
@@ -101,7 +117,7 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
 
   // Create subscription to image topic
   image_subscription_ = this->create_subscription<sensor_msgs::msg::Image>(
-    "/image_raw", qos_reliable_stream,
+    "/image_raw", image_qos,
     std::bind(&HandLandmarkEstimation::process_image, this, std::placeholders::_1), sub_options);
 
   // Create publisher for hand landmarks
@@ -118,6 +134,8 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   RCLCPP_INFO(this->get_logger(), "Hand landmark model path: %s", landmark_model_path_.c_str());
   RCLCPP_INFO(this->get_logger(), "Hand landmark model type: %s", landmark_model_type_.c_str());
   RCLCPP_INFO(this->get_logger(), "Image processing queue size: %d", queue_size);
+  RCLCPP_INFO(
+    this->get_logger(), "Image subscription QoS reliability: %s", image_qos_reliability.c_str());
   RCLCPP_INFO(this->get_logger(), "Confidence threshold: %.2f", confidence_threshold_);
   RCLCPP_INFO(
     this->get_logger(), "Subscribing to image topic: %s", image_subscription_->get_topic_name());
