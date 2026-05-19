@@ -289,10 +289,11 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
         }
       }
 
-      // Publish only if we have valid detections
-      if (has_valid_detections) {
-        bbox_publisher_->publish(std::move(pose_array));
+      if (!has_valid_detections) {
+        RCLCPP_DEBUG(this->get_logger(), "No valid hand detections; publishing empty bounding box");
       }
+
+      bbox_publisher_->publish(std::move(pose_array));
     }
 
     // Run hand landmark estimation model
@@ -356,6 +357,10 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
       } else {
         // Clear previous landmarks if no detection in current frame
         prev_landmarks_.clear();
+        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+        pose_array->header.stamp = this->now();
+        pose_array->header.frame_id = "camera_frame";
+        landmark_publisher_->publish(std::move(pose_array));
         RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
       }
 
@@ -392,6 +397,12 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     } else {
       // Clear previous landmarks if no detection in current frame
       prev_landmarks_.clear();
+      if (hand_result) {
+        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+        pose_array->header.stamp = this->now();
+        pose_array->header.frame_id = "camera_frame";
+        landmark_publisher_->publish(std::move(pose_array));
+      }
     }
   } catch (const std::exception & e) {
     RCLCPP_ERROR(this->get_logger(), "Error processing image: %s", e.what());
