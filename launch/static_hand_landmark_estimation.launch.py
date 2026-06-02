@@ -58,6 +58,8 @@ def generate_launch_description():
             # publish hand landmark topic
             ('/bounding_box', '/hand_landmark_estimation/bounding_box'),
             ('/hand_landmarks', '/hand_landmark_estimation/hand_landmarks'),
+            # publish inference timing topic
+            ('/inference_timing', '/hand_landmark_estimation/inference_timing'),
         ],
         output='screen',
         arguments=['--ros-args', '--log-level', 'INFO']
@@ -101,6 +103,20 @@ def generate_launch_description():
         output='screen'
     )
 
+    # Add inference timing overlay node — displays pre/inference/post times as a Foxglove text overlay
+    inference_timing_overlay_node = Node(
+        package='foxglove_keypoint_publisher',
+        executable='inference_timing_overlay_node',
+        name='inference_timing_overlay_node',
+        remappings=[
+            # subscribe to inference timing topic
+            ('/inference_timing', '/hand_landmark_estimation/inference_timing'),
+            # publish overlay annotations
+            ('/inference_timing_visualization', '/inference_timing_visualization'),
+        ],
+        output='screen'
+    )
+
     # Foxglove bridge for visualization in Foxglove Studio
     foxglove_bridge_launch = IncludeLaunchDescription(
         FrontendLaunchDescriptionSource(
@@ -114,5 +130,6 @@ def generate_launch_description():
         hand_landmark_estimation_node,
         foxglove_hand_bbox_publisher_node,
         foxglove_hand_landmark_publisher_node,
+        inference_timing_overlay_node,
         foxglove_bridge_launch
     ])

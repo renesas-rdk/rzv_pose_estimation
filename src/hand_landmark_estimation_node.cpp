@@ -18,7 +18,9 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <condition_variable>
 #include <geometry_msgs/msg/pose.hpp>
 #include <mutex>
@@ -35,6 +37,57 @@
 
 namespace rzv_pose_estimation
 {
+
+namespace
+{
+// MediaPipe 21-point hand topology indices used below:
+//   0 = wrist; finger MCP knuckles = 5/9/13/17; finger PIP = 6/10/14/18; finger TIP = 8/12/16/20.
+constexpr size_t kHandKeypointCount = 21;
+constexpr int kExtendedFingersForOpen = 3;  // >= this many extended non-thumb fingers => "open"
+constexpr int kExtendedFingersForFist = 1;  // <= this many extended non-thumb fingers => "fist"
+
+float landmark_distance(const rzv_model::KeyPoint & a, const rzv_model::KeyPoint & b)
+{
+  return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+// Pose-invariant hand scale: mean wrist->MCP distance over the four fingers. The palm geometry
+// barely changes between fist and open, so this tracks distance-to-camera, unlike the bbox size.
+// Returns 0 when there are too few keypoints to be a full hand.
+float compute_palm_size(const std::vector<rzv_model::KeyPoint> & kp)
+{
+  if (kp.size() < kHandKeypointCount) {
+    return 0.0f;
+  }
+  const float sum = landmark_distance(kp[0], kp[5]) + landmark_distance(kp[0], kp[9]) +
+                    landmark_distance(kp[0], kp[13]) + landmark_distance(kp[0], kp[17]);
+  return sum / 4.0f;
+}
+
+// Coarse fist/open classification (internal/diagnostic only; not published).
+// A non-thumb finger is "extended" when its tip is farther from the wrist than its PIP joint.
+const char * classify_hand_pose(const std::vector<rzv_model::KeyPoint> & kp)
+{
+  if (kp.size() < kHandKeypointCount) {
+    return "unknown";
+  }
+  const int pip[4] = {6, 10, 14, 18};
+  const int tip[4] = {8, 12, 16, 20};
+  int extended = 0;
+  for (int i = 0; i < 4; ++i) {
+    if (landmark_distance(kp[tip[i]], kp[0]) > landmark_distance(kp[pip[i]], kp[0])) {
+      ++extended;
+    }
+  }
+  if (extended >= kExtendedFingersForOpen) {
+    return "open";
+  }
+  if (extended <= kExtendedFingersForFist) {
+    return "fist";
+  }
+  return "partial";
+}
+}  // namespace
 
 HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & options)
 : Node("hand_landmark_estimation", options)
@@ -54,7 +107,12 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
     "smoothing_factor", 0.7);  // EMA smoothing factor (0-1), higher = more smoothing
   this->declare_parameter("bbox_expansion_scale", 1.0f);
   this->declare_parameter("bbox_size_threshold", 48);  // Minimum size in pixels for valid detection
-  this->declare_parameter("processing_threads", 1);    // Default to 1 for sequential processing
+  // Minimum palm size (px, wrist->MCP) to accept a hand as the foreground main hand.
+  // Pose-invariant so it separates near/far hands regardless of fist/open. 0.0 = disabled.
+  this->declare_parameter("palm_size_threshold", 0.0);
+  // Run landmark inference on at most this many largest bboxes per frame (top-K selection).
+  this->declare_parameter("max_landmark_candidates", 2);
+  this->declare_parameter("processing_threads", 1);  // Default to 1 for sequential processing
   this->declare_parameter("image_qos_reliability", "reliable");
 
   // Get parameters
@@ -69,6 +127,11 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   smoothing_factor_ = this->get_parameter("smoothing_factor").as_double();
   bbox_expansion_scale_ = this->get_parameter("bbox_expansion_scale").as_double();
   bbox_size_threshold_ = this->get_parameter("bbox_size_threshold").as_int();
+  palm_size_threshold_ = this->get_parameter("palm_size_threshold").as_double();
+  max_landmark_candidates_ = this->get_parameter("max_landmark_candidates").as_int();
+  if (max_landmark_candidates_ < 1) {
+    max_landmark_candidates_ = 1;
+  }
   const auto image_qos_reliability = this->get_parameter("image_qos_reliability").as_string();
 
   // Load model config from YAML config
@@ -148,6 +211,11 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   RCLCPP_INFO(this->get_logger(), "Bounding box expansion scale: %.2f", bbox_expansion_scale_);
   RCLCPP_INFO(
     this->get_logger(), "Bounding box minimum size threshold: %d pixels", bbox_size_threshold_);
+  RCLCPP_INFO(
+    this->get_logger(), "Palm size threshold (main-hand gate): %.1f pixels%s", palm_size_threshold_,
+    palm_size_threshold_ <= 0.0f ? " (disabled)" : "");
+  RCLCPP_INFO(
+    this->get_logger(), "Max landmark candidates per frame (top-K): %d", max_landmark_candidates_);
 
   // Create the hand detection model
   hand_detect_model_ = std::make_unique<rzv_model::YoloxModel>();
@@ -246,96 +314,142 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
       return;
     }
 
-    // Run hand detection model
-    bool has_valid_detections = false;
+    // Run the hand detection model once per frame; landmark inference runs only on the top-K
+    // largest detections below.
     auto hand_input = rzv_model::ModelInput{image, cv::Rect(0, 0, image.cols, image.rows)};
     auto hand_result = hand_detect_model_->run<rzv_model::YOLOXDetectionResult>(hand_input);
-    cv::Rect first_hand_bbox;
 
     if (hand_result) {
-      // Create pose array for all valid detections
-      auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
-      pose_array->header.stamp = this->now();
-      pose_array->header.frame_id = "camera_frame";
-
+      // Collect valid detections that clear the bbox size floor as landmark candidates. A larger
+      // bbox is a cheap first guess at the foreground hand, but it conflates pose with distance
+      // (an open hand looks bigger than a fist), so the final main-hand decision below is made on
+      // the pose-invariant palm size computed from the landmarks.
+      std::vector<const rzv_model::YOLOXDetection *> candidates;
       for (const auto & detection : hand_result->detections) {
-        if (detection.is_valid) {
-          // Check if the bounding box is large enough
-          if (
-            detection.bbox.width < bbox_size_threshold_ ||
-            detection.bbox.height < bbox_size_threshold_) {
-            RCLCPP_INFO_THROTTLE(
-              this->get_logger(), *this->get_clock(), 1000,
-              "Detected box too small: %d x %d (threshold: %d)", detection.bbox.width,
-              detection.bbox.height, bbox_size_threshold_);
-            continue;
-          }
-
-          // Log detection info
+        if (!detection.is_valid) {
+          continue;
+        }
+        if (
+          detection.bbox.width < bbox_size_threshold_ ||
+          detection.bbox.height < bbox_size_threshold_) {
           RCLCPP_INFO_THROTTLE(
             this->get_logger(), *this->get_clock(), 1000,
-            "Detected %s at: %d, %d, %d, %d with score %0.2f", detection.class_name.c_str(),
-            detection.bbox.x, detection.bbox.y, detection.bbox.width, detection.bbox.height,
-            detection.confidence);
+            "Ignoring small/background hand: %d x %d (threshold: %d)", detection.bbox.width,
+            detection.bbox.height, bbox_size_threshold_);
+          continue;
+        }
+        candidates.push_back(&detection);
+      }
 
-          has_valid_detections = true;
+      // Keep only the largest-area candidates, up to max_landmark_candidates_, to bound the number
+      // of landmark inferences per frame.
+      std::sort(
+        candidates.begin(), candidates.end(),
+        [](const rzv_model::YOLOXDetection * a, const rzv_model::YOLOXDetection * b) {
+          return static_cast<int64_t>(a->bbox.width) * a->bbox.height >
+                 static_cast<int64_t>(b->bbox.width) * b->bbox.height;
+        });
+      if (static_cast<int>(candidates.size()) > max_landmark_candidates_) {
+        candidates.resize(max_landmark_candidates_);
+      }
 
-          // Add bounding box to the pose array with class label and confidence
-          rzv_model::UtilsROS::encode_bounding_box_to_poses(
-            *pose_array, detection.bbox, detection.class_name, detection.class_id,
-            detection.confidence);
-          first_hand_bbox = detection.bbox;
-          break;  // Only take the first valid detection
+      // Run the landmark model on each candidate and keep the one with the largest palm size
+      // (closest to the camera) that also clears palm_size_threshold_. This separates the
+      // foreground "main" hand from background hands regardless of fist/open pose.
+      const rzv_model::YOLOXDetection * main_detection = nullptr;
+      std::unique_ptr<rzv_model::KeyPointResult> main_landmark;
+      float main_palm_size = 0.0f;
+      const char * main_pose = "unknown";
+
+      for (const auto * detection : candidates) {
+        const cv::Rect & bbox = detection->bbox;
+
+        // Expand bounding box using the configured scale factor
+        int new_width = static_cast<int>(bbox.width * bbox_expansion_scale_);
+        int new_height = static_cast<int>(bbox.height * bbox_expansion_scale_);
+        int x_offset = (new_width - bbox.width) / 2;
+        int y_offset = (new_height - bbox.height) / 2;
+        cv::Rect expanded_bbox(
+          std::max(0, bbox.x - x_offset), std::max(0, bbox.y - y_offset),
+          std::min(new_width, image.cols - bbox.x + x_offset),
+          std::min(new_height, image.rows - bbox.y + y_offset));
+
+        auto landmark_input = rzv_model::ModelInput{image, expanded_bbox};
+        auto landmark_result = landmark_model_->run<rzv_model::KeyPointResult>(landmark_input);
+        if (!landmark_result || landmark_result->keypoints.empty()) {
+          continue;
+        }
+
+        const float palm_size = compute_palm_size(landmark_result->keypoints);
+        const char * pose = classify_hand_pose(landmark_result->keypoints);
+        RCLCPP_INFO_THROTTLE(
+          this->get_logger(), *this->get_clock(), 1000,
+          "Candidate hand: bbox %dx%d palm %.1fpx pose %s", bbox.width, bbox.height, palm_size,
+          pose);
+
+        // Reject background hands whose palm is too small (too far from the camera).
+        if (palm_size_threshold_ > 0.0f && palm_size < palm_size_threshold_) {
+          RCLCPP_INFO_THROTTLE(
+            this->get_logger(), *this->get_clock(), 1000,
+            "Ignoring background hand: palm %.1fpx < threshold %.1fpx", palm_size,
+            palm_size_threshold_);
+          continue;
+        }
+
+        // Keep the closest (largest palm) candidate as the main hand.
+        if (!main_landmark || palm_size > main_palm_size) {
+          main_landmark = std::move(landmark_result);
+          main_detection = detection;
+          main_palm_size = palm_size;
+          main_pose = pose;
         }
       }
 
-      if (!has_valid_detections) {
-        RCLCPP_DEBUG(this->get_logger(), "No valid hand detections; publishing empty bounding box");
+      const bool has_main_hand = static_cast<bool>(main_landmark);
+
+      // Publish the bounding box: the main hand, or empty when there is none
+      auto bbox_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+      bbox_array->header.stamp = this->now();
+      bbox_array->header.frame_id = "camera_frame";
+      if (has_main_hand) {
+        RCLCPP_INFO_THROTTLE(
+          this->get_logger(), *this->get_clock(), 1000,
+          "Main hand %s at: %d, %d, %d, %d palm %.1fpx pose %s", main_detection->class_name.c_str(),
+          main_detection->bbox.x, main_detection->bbox.y, main_detection->bbox.width,
+          main_detection->bbox.height, main_palm_size, main_pose);
+        rzv_model::UtilsROS::encode_bounding_box_to_poses(
+          *bbox_array, main_detection->bbox, main_detection->class_name, main_detection->class_id,
+          main_detection->confidence);
+      } else {
+        RCLCPP_DEBUG(this->get_logger(), "No main hand this frame; publishing empty bounding box");
       }
+      bbox_publisher_->publish(std::move(bbox_array));
 
-      bbox_publisher_->publish(std::move(pose_array));
-    }
-
-    // Run hand landmark estimation model
-    if (has_valid_detections) {
-      // Expand bounding box using the configured scale factor
-      int new_width = static_cast<int>(first_hand_bbox.width * bbox_expansion_scale_);
-      int new_height = static_cast<int>(first_hand_bbox.height * bbox_expansion_scale_);
-      int x_offset = (new_width - first_hand_bbox.width) / 2;
-      int y_offset = (new_height - first_hand_bbox.height) / 2;
-      cv::Rect expanded_bbox(
-        std::max(0, first_hand_bbox.x - x_offset), std::max(0, first_hand_bbox.y - y_offset),
-        std::min(new_width, image.cols - first_hand_bbox.x + x_offset),
-        std::min(new_height, image.rows - first_hand_bbox.y + y_offset));
-
-      auto landmark_input = rzv_model::ModelInput{image, expanded_bbox};
-
-      auto landmark_result = landmark_model_->run<rzv_model::KeyPointResult>(landmark_input);
-
-      if (landmark_result && !landmark_result->keypoints.empty()) {
+      // Publish the main hand landmarks (or empty), with EMA smoothing
+      if (has_main_hand) {
         // Apply EMA (exponential moving average) smoothing if enabled
         if (
           smoothing_enabled_ && !prev_landmarks_.empty() &&
-          prev_landmarks_.size() == landmark_result->keypoints.size()) {
-          for (size_t i = 0; i < landmark_result->keypoints.size(); i++) {
-            landmark_result->keypoints[i].x =
+          prev_landmarks_.size() == main_landmark->keypoints.size()) {
+          for (size_t i = 0; i < main_landmark->keypoints.size(); i++) {
+            main_landmark->keypoints[i].x =
               smoothing_factor_ * prev_landmarks_[i].x +
-              (1.0 - smoothing_factor_) * landmark_result->keypoints[i].x;
-            landmark_result->keypoints[i].y =
+              (1.0 - smoothing_factor_) * main_landmark->keypoints[i].x;
+            main_landmark->keypoints[i].y =
               smoothing_factor_ * prev_landmarks_[i].y +
-              (1.0 - smoothing_factor_) * landmark_result->keypoints[i].y;
+              (1.0 - smoothing_factor_) * main_landmark->keypoints[i].y;
           }
         }
         // Save current landmarks for next frame
-        prev_landmarks_ = landmark_result->keypoints;
+        prev_landmarks_ = main_landmark->keypoints;
 
         // Create pose array for all landmarks
-        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
-        pose_array->header.stamp = this->now();
-        pose_array->header.frame_id = "camera_frame";
+        auto landmark_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+        landmark_array->header.stamp = this->now();
+        landmark_array->header.frame_id = "camera_frame";
 
         // Add each landmark as a pose
-        for (const auto & landmark : landmark_result->keypoints) {
+        for (const auto & landmark : main_landmark->keypoints) {
           geometry_msgs::msg::Pose pose;
           pose.position.x = landmark.x;
           pose.position.y = landmark.y;
@@ -345,64 +459,57 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
           pose.orientation.y = 0.0;
           pose.orientation.z = 0.0;
 
-          pose_array->poses.push_back(pose);
+          landmark_array->poses.push_back(pose);
         }
 
         // Publish the landmarks
-        landmark_publisher_->publish(std::move(pose_array));
+        landmark_publisher_->publish(std::move(landmark_array));
 
         RCLCPP_INFO_THROTTLE(
           this->get_logger(), *this->get_clock(), 1000, "Published %zu hand landmarks",
-          landmark_result->keypoints.size());
-      } else {
-        // Clear previous landmarks if no detection in current frame
-        prev_landmarks_.clear();
-        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
-        pose_array->header.stamp = this->now();
-        pose_array->header.frame_id = "camera_frame";
-        landmark_publisher_->publish(std::move(pose_array));
-        RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
-      }
+          main_landmark->keypoints.size());
 
-      // Publish combined diagnostic timing for both models
-      auto diagnostic_msg = std::make_unique<diagnostic_msgs::msg::DiagnosticStatus>();
-      diagnostic_msg->name = "Pose Estimation Inference Timing";
-      diagnostic_msg->level = diagnostic_msgs::msg::DiagnosticStatus::OK;
-      diagnostic_msg->message = "Inference timing information";
+        // Publish combined diagnostic timing for both models (main hand's landmark pass)
+        auto diagnostic_msg = std::make_unique<diagnostic_msgs::msg::DiagnosticStatus>();
+        diagnostic_msg->name = "Pose Estimation Inference Timing";
+        diagnostic_msg->level = diagnostic_msgs::msg::DiagnosticStatus::OK;
+        diagnostic_msg->message = "Inference timing information";
 
-      diagnostic_msgs::msg::KeyValue kv;
-      kv.key = "Detection Pre (ms)";
-      kv.value = std::to_string(hand_result->preprocess_ms);
-      diagnostic_msg->values.push_back(kv);
-      kv.key = "Detection Infer (ms)";
-      kv.value = std::to_string(hand_result->inference_ms);
-      diagnostic_msg->values.push_back(kv);
-      kv.key = "Detection Post (ms)";
-      kv.value = std::to_string(hand_result->postprocess_ms);
-      diagnostic_msg->values.push_back(kv);
+        diagnostic_msgs::msg::KeyValue kv;
+        kv.key = "Detection Pre (ms)";
+        kv.value = std::to_string(hand_result->preprocess_ms);
+        diagnostic_msg->values.push_back(kv);
+        kv.key = "Detection Infer (ms)";
+        kv.value = std::to_string(hand_result->inference_ms);
+        diagnostic_msg->values.push_back(kv);
+        kv.key = "Detection Post (ms)";
+        kv.value = std::to_string(hand_result->postprocess_ms);
+        diagnostic_msg->values.push_back(kv);
 
-      if (landmark_result) {
         kv.key = "Landmark Pre (ms)";
-        kv.value = std::to_string(landmark_result->preprocess_ms);
+        kv.value = std::to_string(main_landmark->preprocess_ms);
         diagnostic_msg->values.push_back(kv);
         kv.key = "Landmark Infer (ms)";
-        kv.value = std::to_string(landmark_result->inference_ms);
+        kv.value = std::to_string(main_landmark->inference_ms);
         diagnostic_msg->values.push_back(kv);
         kv.key = "Landmark Post (ms)";
-        kv.value = std::to_string(landmark_result->postprocess_ms);
+        kv.value = std::to_string(main_landmark->postprocess_ms);
         diagnostic_msg->values.push_back(kv);
-      }
 
-      diagnostic_timing_publisher_->publish(std::move(diagnostic_msg));
-    } else {
-      // Clear previous landmarks if no detection in current frame
-      prev_landmarks_.clear();
-      if (hand_result) {
-        auto pose_array = std::make_unique<geometry_msgs::msg::PoseArray>();
-        pose_array->header.stamp = this->now();
-        pose_array->header.frame_id = "camera_frame";
-        landmark_publisher_->publish(std::move(pose_array));
+        diagnostic_timing_publisher_->publish(std::move(diagnostic_msg));
+      } else {
+        // No main hand: reset smoothing history and publish empty landmarks.
+        prev_landmarks_.clear();
+        auto landmark_array = std::make_unique<geometry_msgs::msg::PoseArray>();
+        landmark_array->header.stamp = this->now();
+        landmark_array->header.frame_id = "camera_frame";
+        landmark_publisher_->publish(std::move(landmark_array));
+        RCLCPP_DEBUG(this->get_logger(), "No hand landmarks detected");
       }
+    } else {
+      // Detection model produced no result this frame; reset smoothing history.
+      prev_landmarks_.clear();
+      RCLCPP_DEBUG(this->get_logger(), "Hand detection produced no result");
     }
   } catch (const std::exception & e) {
     RCLCPP_ERROR(this->get_logger(), "Error processing image: %s", e.what());

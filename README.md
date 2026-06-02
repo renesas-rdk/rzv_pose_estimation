@@ -42,6 +42,30 @@ This node performs hand detection and landmark estimation on incoming image stre
 | `landmark_model_type` | string | "hrnetv2_hand_landmark" | Type of landmark model (options: "hrnetv2_hand_landmark", "rtmpose_hand", "mediapipe_hand_landmark") |
 | `smoothing_enabled` | bool | true | Whether to enable landmark smoothing |
 | `smoothing_factor` | double | 0.7 | Smoothing factor for EMA (0-1, higher = more smoothing) |
+| `bbox_expansion_scale` | float | 1.0 | Scale factor applied to the detected bbox before landmark estimation |
+| `bbox_size_threshold` | int | 48 | Minimum bbox width/height (px) for a detection to be considered at all (noise floor) |
+| `palm_size_threshold` | double | 0.0 | Minimum palm size in px (wrist→MCP) for a hand to count as the foreground main hand. Pose-invariant, so it separates near/far hands regardless of fist/open. `0.0` disables the filter |
+| `max_landmark_candidates` | int | 2 | Run landmark inference on at most this many largest bboxes per frame (top-K). Caps landmark inferences/frame |
+
+#### Main-hand selection
+
+Only a single **main hand** (the one closest to the camera) is published per frame; background
+hands are ignored. Each frame:
+
+1. YOLOX hand detection runs **once** and produces all candidate bboxes.
+2. Candidates clearing `bbox_size_threshold` are sorted by area; the largest
+   `max_landmark_candidates` are kept.
+3. The landmark model runs on each kept candidate, and the hand with the **largest palm size**
+   (wrist→MCP distance) that also clears `palm_size_threshold` is selected as the main hand.
+   Palm size is pose-invariant, so a near fist is correctly preferred over a far open hand even
+   though the open hand has a bigger bbox.
+4. If no candidate clears `palm_size_threshold`, an empty `bounding_box` and `hand_landmarks` are
+   published (background-only frames are ignored).
+
+> **Note (latency vs. accuracy):** with the default `max_landmark_candidates: 2`, a single hand
+> costs one landmark inference; only multi-hand frames cost more (up to K). If the main hand is
+> not among the K largest bboxes (e.g. one near fist plus two far open hands), it can still be
+> missed - raise `max_landmark_candidates` to trade latency for robustness.
 
 #### Subscriptions
 

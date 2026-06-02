@@ -64,6 +64,11 @@ private:
   float confidence_threshold_;
   float bbox_expansion_scale_;
   int bbox_size_threshold_;
+  // Minimum palm size (px, wrist->MCP) for a hand to count as the foreground "main" hand.
+  // Pose-invariant (unchanged by fist/open). <= 0 disables the palm-size filter.
+  float palm_size_threshold_;
+  // Max number of largest bboxes to run landmark inference on per frame (top-K selection).
+  int max_landmark_candidates_;
 
   // Parameters for EMA smoothing
   bool smoothing_enabled_;
