@@ -51,6 +51,7 @@ def generate_launch_description():
             'smoothing_enabled': True, # Enable EMA smoothing
             'smoothing_factor': 0.6, # (0-1), higher = more smoothing
             'bbox_expansion_scale': 1.5, # W/A since the hand detection model is not perfect
+            'palm_size_threshold': 80.0, # px (wrist->MCP); below this a hand is treated as background.
         }],
         remappings=[
             # subscribe to image raw topic
