@@ -19,7 +19,7 @@
   <depend>rzv_hrnetv2</depend>
   <depend>rzv_rtmpose</depend>
   <depend>rzv_yolox</depend>
-  <depend>rzv_model_utils_ros2</depend>
+  <depend>renesas_model_utils_ros2</depend>
 
   <exec_depend>image_publisher</exec_depend>
   <exec_depend>v4l2_camera</exec_depend>

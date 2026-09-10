@@ -29,10 +29,10 @@
 #include <thread>
 #include <vector>
 
+#include "renesas_model_utils_ros2/model_utils.hpp"
 #include "rzv_hrnetv2/hrnetv2_model.hpp"
 #include "rzv_mediapipe/mediapipe_hand_landmark_model.hpp"
 #include "rzv_model/utils.hpp"
-#include "rzv_model_utils_ros2/model_utils.hpp"
 #include "rzv_rtmpose/rtmpose_model.hpp"
 
 namespace rzv_pose_estimation
@@ -137,13 +137,13 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   // Load model config from YAML config
   // Fallback logic: User → YAML → default value
 
-  auto hand_model = rzv_model::UtilsROS::load_model_info(
+  auto hand_model = renesas_model_utils::load_v2h_model_config(
     "rzv_pose_estimation", hand_model_type_, hand_detect_model_path_param,
     hand_class_names_param);  // Hand model
   hand_detect_model_path_ = hand_model.model_path;
   hand_class_names_ = hand_model.class_names;
 
-  auto lm_model = rzv_model::UtilsROS::load_model_info(
+  auto lm_model = renesas_model_utils::load_v2h_model_config(
     "rzv_pose_estimation", landmark_model_type_, landmark_model_path_param);  // landmark model
   landmark_model_path_ = lm_model.model_path;
 
@@ -417,7 +417,7 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
           "Main hand %s at: %d, %d, %d, %d palm %.1fpx pose %s", main_detection->class_name.c_str(),
           main_detection->bbox.x, main_detection->bbox.y, main_detection->bbox.width,
           main_detection->bbox.height, main_palm_size, main_pose);
-        rzv_model::UtilsROS::encode_bounding_box_to_poses(
+        renesas_model_utils::UtilsROS::encode_bounding_box_to_poses(
           *bbox_array, main_detection->bbox, main_detection->class_name, main_detection->class_id,
           main_detection->confidence);
       } else {

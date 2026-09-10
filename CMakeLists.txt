@@ -15,7 +15,7 @@ find_package(rzv_mediapipe REQUIRED)
 find_package(rzv_hrnetv2 REQUIRED)
 find_package(rzv_rtmpose REQUIRED)
 find_package(rzv_yolox REQUIRED)
-find_package(rzv_model_utils_ros2 REQUIRED)
+find_package(renesas_model_utils_ros2 REQUIRED)
 find_package(rclcpp_components REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
 
@@ -47,7 +47,7 @@ ament_target_dependencies(${TARGET_HAND_LMK}
   rzv_hrnetv2
   rzv_rtmpose
   rzv_yolox
-  rzv_model_utils_ros2
+  renesas_model_utils_ros2
 )
 
 # Component library (shared library for composable nodes)
@@ -75,7 +75,7 @@ ament_target_dependencies(${TARGET_HAND_LMK_COMPONENT}
   rzv_hrnetv2
   rzv_rtmpose
   rzv_yolox
-  rzv_model_utils_ros2
+  renesas_model_utils_ros2
 )
 rclcpp_components_register_nodes(${TARGET_HAND_LMK_COMPONENT}
   "rzv_pose_estimation::HandLandmarkEstimation"
