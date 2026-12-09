@@ -17,7 +17,6 @@
   <depend>rzv_model</depend>
   <depend>rzv_mediapipe</depend>
   <depend>rzv_hrnetv2</depend>
-  <depend>rzv_rtmpose</depend>
   <depend>rzv_yolox</depend>
   <depend>renesas_model_utils_ros2</depend>
 

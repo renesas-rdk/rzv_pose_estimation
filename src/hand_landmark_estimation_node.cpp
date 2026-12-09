@@ -33,7 +33,6 @@
 #include "rzv_hrnetv2/hrnetv2_model.hpp"
 #include "rzv_mediapipe/mediapipe_hand_landmark_model.hpp"
 #include "rzv_model/utils.hpp"
-#include "rzv_rtmpose/rtmpose_model.hpp"
 
 namespace rzv_pose_estimation
 {
@@ -240,8 +239,6 @@ HandLandmarkEstimation::HandLandmarkEstimation(const rclcpp::NodeOptions & optio
   // Create the landmark model based on type
   if (landmark_model_type_ == "hrnetv2_hand_landmark") {
     landmark_model_ = std::make_unique<rzv_model::HRNetV2Model>();
-  } else if (landmark_model_type_ == "rtmpose_hand") {
-    landmark_model_ = std::make_unique<rzv_model::RTMPoseModel>();
   } else if (landmark_model_type_ == "mediapipe_hand_landmark") {
     landmark_model_ = std::make_unique<rzv_model::MediaPipeHandLandmarkModel>();
   } else {

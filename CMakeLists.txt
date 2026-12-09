@@ -13,7 +13,6 @@ find_package(geometry_msgs REQUIRED)
 find_package(rzv_model REQUIRED)
 find_package(rzv_mediapipe REQUIRED)
 find_package(rzv_hrnetv2 REQUIRED)
-find_package(rzv_rtmpose REQUIRED)
 find_package(rzv_yolox REQUIRED)
 find_package(renesas_model_utils_ros2 REQUIRED)
 find_package(rclcpp_components REQUIRED)
@@ -32,7 +31,6 @@ target_include_directories(${TARGET_HAND_LMK} PUBLIC
 )
 target_include_directories(${TARGET_HAND_LMK} PUBLIC
   $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
-  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/spdlog/include>
 )
 
 # ROS2 dependencies
@@ -45,7 +43,6 @@ ament_target_dependencies(${TARGET_HAND_LMK}
   rzv_model
   rzv_mediapipe
   rzv_hrnetv2
-  rzv_rtmpose
   rzv_yolox
   renesas_model_utils_ros2
 )
@@ -62,7 +59,6 @@ target_include_directories(${TARGET_HAND_LMK_COMPONENT} PUBLIC
 )
 target_include_directories(${TARGET_HAND_LMK_COMPONENT} PUBLIC
   $<BUILD_INTERFACE:/usr/include/renesas/opencv4>
-  $<BUILD_INTERFACE:$ENV{TVM_ROOT}/3rdparty/spdlog/include>
 )
 ament_target_dependencies(${TARGET_HAND_LMK_COMPONENT}
   rclcpp
@@ -73,7 +69,6 @@ ament_target_dependencies(${TARGET_HAND_LMK_COMPONENT}
   rzv_model
   rzv_mediapipe
   rzv_hrnetv2
-  rzv_rtmpose
   rzv_yolox
   renesas_model_utils_ros2
 )

@@ -19,13 +19,10 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch_ros.actions import Node
-from launch.actions import SetEnvironmentVariable
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import FrontendLaunchDescriptionSource
 
 def generate_launch_description():
-    # Set TVM_NUM_THREADS environment variable for hand landmark estimation
-    set_tvm_threads = SetEnvironmentVariable('TVM_NUM_THREADS', '2')
 
     # Create camera node using v4l2_camera
     # Puplishes images via default /image_raw topic
@@ -47,7 +44,7 @@ def generate_launch_description():
         name='hand_landmark_estimation',
         parameters=[{
             'confidence_threshold': 0.7,
-            'landmark_model_type': 'mediapipe_hand_landmark', # 'rtmpose_hand' or 'hrnetv2_hand_landmark' or 'mediapipe_hand_landmark'
+            'landmark_model_type': 'mediapipe_hand_landmark', # 'hrnetv2_hand_landmark' or 'mediapipe_hand_landmark'
             'smoothing_enabled': True, # Enable EMA smoothing
             'smoothing_factor': 0.6, # (0-1), higher = more smoothing
             'bbox_expansion_scale': 1.5, # W/A since the hand detection model is not perfect
@@ -127,7 +124,6 @@ def generate_launch_description():
 
     # Create and return launch description
     return LaunchDescription([
-        set_tvm_threads,
         camera_node,
         hand_landmark_estimation_node,
         foxglove_hand_bbox_publisher_node,

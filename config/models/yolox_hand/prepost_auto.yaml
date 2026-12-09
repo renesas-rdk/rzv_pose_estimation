@@ -1,0 +1,105 @@
+#######################################
+# Auto-generated minimal prepost (no pre/post)
+#######################################
+
+input_to_pre:
+  -
+    name: "pre_in_0"
+    order: "CHW"
+    shape: [3, 640, 640]
+    type: "fp32"
+
+input_to_body:
+  -
+    name: "images"       # must match ONNX input name
+    order: "HWC"
+    shape: [640, 640, 3]
+    type: "fp16"
+
+#######################################
+# Output data
+#######################################
+output_from_body:
+  -
+    name: "/head/Concat_output_0"
+    shape: [80, 80, 6]
+    order: "HWC"
+    type: "fp16"
+  -
+    name: "/head/Concat_1_output_0"
+    shape: [40, 40, 6]
+    order: "HWC"
+    type: "fp16"
+  -
+    name: "/head/Concat_2_output_0"
+    shape: [20, 20, 6]
+    order: "HWC"
+    type: "fp16"
+
+output_from_post:
+  -
+    name: "/head/Concat_output_0_post"
+    shape: [6, 80, 80]
+    order: "CHW"
+    type: "fp16"
+  -
+    name: "/head/Concat_1_output_0_post"
+    shape: [6, 40, 40]
+    order: "CHW"
+    type: "fp16"
+  -
+    name: "/head/Concat_2_output_0_post"
+    shape: [6, 20, 20]
+    order: "CHW"
+    type: "fp16"
+
+#######################################
+# Postprocess ([1,A,B,C]:Transpose HWC->CHW / others: none; then cast FP16->FP32 (-f float32) or memcopy for non-4-D (-f float16))
+#######################################
+postprocess:
+  -
+    src: ["/head/Concat_output_0"]
+    dest: ["/head/Concat_output_0_post"]
+    operations:
+      -
+        op : transpose
+        param:
+          WORD_SIZE: 1    # 2Byte (fp16)
+          IS_CHW2HWC: 0   # HWC to CHW
+  -
+    src: ["/head/Concat_1_output_0"]
+    dest: ["/head/Concat_1_output_0_post"]
+    operations:
+      -
+        op : transpose
+        param:
+          WORD_SIZE: 1    # 2Byte (fp16)
+          IS_CHW2HWC: 0   # HWC to CHW
+  -
+    src: ["/head/Concat_2_output_0"]
+    dest: ["/head/Concat_2_output_0_post"]
+    operations:
+      -
+        op : transpose
+        param:
+          WORD_SIZE: 1    # 2Byte (fp16)
+          IS_CHW2HWC: 0   # HWC to CHW
+
+#######################################
+# Preprocess (cast FP32->FP16 [+ Transpose CHW->HWC for NCHW])
+#######################################
+preprocess:
+  -
+    src  : ["pre_in_0"]
+    dest : ["images"]
+    operations:
+    -
+      op: cast_fp16_fp32
+      param:
+        CAST_MODE: 1    # FP32 to FP16
+    -
+      op: transpose
+      param:
+        WORD_SIZE: 1    # 2Byte (fp16)
+        IS_CHW2HWC: 1   # CHW to HWC
+

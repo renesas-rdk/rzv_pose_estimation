@@ -1,7 +1,7 @@
 models:
   # YOLOx models
   yolox_hand:
-    path: "models/yolox_hand"   # gold_yolox_hand , yolox_hand
+    path: "models/yolox_hand"
     names:    # Classes
       0: hand
 
@@ -11,6 +11,3 @@ models:
 
   mediapipe_hand_landmark:
     path: "models/mediapipe_hand_landmark"
-
-  rtmpose_hand:
-    path: "models/rtmpose_hand"

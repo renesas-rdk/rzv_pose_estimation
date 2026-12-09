@@ -19,7 +19,6 @@ This package provides ROS2 nodes for:
 - Support for multiple landmark models:
   - MediaPipe Hand Landmark model
   - HRNetV2 Hand Landmark model
-  - RTMPose Hand model
 - EMA-based landmark smoothing
 - Integration with Foxglove Studio for visualization
 - Multi-threaded processing support
@@ -39,7 +38,7 @@ This node performs hand detection and landmark estimation on incoming image stre
 | `processing_queue_size` | int | 1 | Size of the image processing queue |
 | `confidence_threshold` | float | 0.5 | Threshold for detection confidence |
 | `processing_threads` | int | 1 | Number of processing threads |
-| `landmark_model_type` | string | "hrnetv2_hand_landmark" | Type of landmark model (options: "hrnetv2_hand_landmark", "rtmpose_hand", "mediapipe_hand_landmark") |
+| `landmark_model_type` | string | "hrnetv2_hand_landmark" | Type of landmark model (options: "hrnetv2_hand_landmark", "mediapipe_hand_landmark") |
 | `smoothing_enabled` | bool | true | Whether to enable landmark smoothing |
 | `smoothing_factor` | double | 0.7 | Smoothing factor for EMA (0-1, higher = more smoothing) |
 | `bbox_expansion_scale` | float | 1.0 | Scale factor applied to the detected bbox before landmark estimation |
@@ -164,7 +163,6 @@ ros2 launch rzv_pose_estimation static_hand_landmark_estimation.launch.py smooth
 | Model Type | Accuracy | Speed | Memory Usage | Notes |
 |------------|----------|-------|--------------|-------|
 | hrnetv2_hand_landmark | High | Medium | Medium | Best balance of accuracy and speed |
-| rtmpose_hand | Medium-High | Fast | Low | Good for resource-constrained systems |
 | mediapipe_hand_landmark | Medium | Fast | Low | Provides additional hand orientation data |
 
 ## Integration with Other Packages
