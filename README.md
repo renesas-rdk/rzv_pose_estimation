@@ -45,6 +45,8 @@ This node performs hand detection and landmark estimation on incoming image stre
 | `bbox_size_threshold` | int | 48 | Minimum bbox width/height (px) for a detection to be considered at all (noise floor) |
 | `palm_size_threshold` | double | 0.0 | Minimum palm size in px (wrist→MCP) for a hand to count as the foreground main hand. Pose-invariant, so it separates near/far hands regardless of fist/open. `0.0` disables the filter |
 | `max_landmark_candidates` | int | 2 | Run landmark inference on at most this many largest bboxes per frame (top-K). Caps landmark inferences/frame |
+| `landmark_confidence_threshold` | double | 0.0 | Minimum mean keypoint confidence for a landmark result to be published. Drops crops the landmark model does not recognise as a hand. `0.0` disables the check |
+| `roi_tracking_enabled` | bool | false | Follow the hand from its own landmarks: crop a tight square around the previous frame's landmarks, rotated so the fingers point up, and run the hand detector only when the hand is lost. Needs a landmark model whose keypoint confidence reports hand presence (MediaPipe); use together with `landmark_confidence_threshold` |
 
 #### Main-hand selection
 
