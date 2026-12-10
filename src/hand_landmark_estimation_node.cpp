@@ -408,9 +408,13 @@ void HandLandmarkEstimation::process_image(const sensor_msgs::msg::Image::Shared
     //    frame and skip the detector.
     if (roi_tracking_enabled_ && tracked_roi_valid_) {
       auto tracked_result = run_landmarks_on_roi(image, tracked_roi_);
+      // A followed hand must keep passing the same gates as a newly detected one: recognised by
+      // the landmark model, and still close enough to count as the foreground hand.
       if (
         tracked_result && tracked_result->keypoints.size() >= kHandKeypointCount &&
-        mean_keypoint_confidence(tracked_result->keypoints) >= landmark_confidence_threshold_)
+        mean_keypoint_confidence(tracked_result->keypoints) >= landmark_confidence_threshold_ &&
+        (palm_size_threshold_ <= 0.0f ||
+        compute_palm_size(tracked_result->keypoints) >= palm_size_threshold_))
       {
         main_landmark = std::move(tracked_result);
         main_confidence = mean_keypoint_confidence(main_landmark->keypoints);
