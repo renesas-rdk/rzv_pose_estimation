@@ -19,6 +19,7 @@
 #include <diagnostic_msgs/msg/diagnostic_status.hpp>
 #include <geometry_msgs/msg/pose_array.hpp>
 #include <memory>
+#include <opencv2/core.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <string>
@@ -29,6 +30,14 @@
 namespace rzv_pose_estimation
 {
 
+// Square region of the camera image that is cropped, rotated and handed to the landmark model.
+struct HandRoi
+{
+  cv::Point2f center;  // image pixels
+  float side = 0.0f;   // image pixels
+  cv::Point2f up{0.0f, -1.0f};  // unit vector: image direction that becomes "up" in the crop
+};
+
 class HandLandmarkEstimation : public rclcpp::Node
 {
 public:
@@ -37,6 +46,11 @@ public:
 
 private:
   void process_image(const sensor_msgs::msg::Image::SharedPtr msg);
+
+  // Runs the landmark model on a rotated square region of a YUYV frame and returns the landmarks
+  // in camera-image coordinates, or nullptr when the region or the inference is unusable.
+  std::unique_ptr<rzv_model::KeyPointResult> run_landmarks_on_roi(
+    const cv::Mat & image, const HandRoi & roi);
 
   // Subscription
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_subscription_;
@@ -69,6 +83,15 @@ private:
   float palm_size_threshold_;
   // Max number of largest bboxes to run landmark inference on per frame (top-K selection).
   int max_landmark_candidates_;
+
+  // Minimum mean keypoint confidence for a landmark result to be used. <= 0 disables the check.
+  float landmark_confidence_threshold_;
+  // Follow the hand from its landmarks instead of running the detector on every frame.
+  bool roi_tracking_enabled_;
+  HandRoi tracked_roi_;
+  bool tracked_roi_valid_ = false;
+  // Counts detector frames the landmark model rejected; selects the next crop orientation to try.
+  unsigned int acquisition_attempt_ = 0;
 
   // Parameters for EMA smoothing
   bool smoothing_enabled_;
